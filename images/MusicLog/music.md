@@ -78,3 +78,4 @@
 | 20261128 | 反乌托邦 | 乌托邦P | 152s | 1 | Contribute |
 | 20261129 | 惊蛰正中央 | 诗岸 & 歌爱ユキ & 立入禁止 | 258s | 1 | Contribute |
 | 20261130 | 琴弦呀，琴弦 O Strings, My Strings | HOYO-MiX | 180s | 1 | Contribute |
+| 20261201 | 渡铃 | 鬼面P / 洛天依Official | 110s | 1 | Contribute |
