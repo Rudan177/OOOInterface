@@ -80,3 +80,4 @@
 | 20261130 | 琴弦呀，琴弦 O Strings, My Strings | HOYO-MiX | 180s | 1 | Contribute |
 | 20261201 | 渡铃 | 鬼面P / 洛天依Official | 110s | 1 | Contribute |
 | 20261202 | 雾林鸟 | MOCKER44. / 洛天依 | 177s | 1 | Contribute |
+| 20261203 | 时间日记 | 湯ん / 洛天依Official | 312s | 1 | Contribute |
