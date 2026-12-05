@@ -83,3 +83,4 @@
 | 20261203 | 时间日记 | 湯ん / 洛天依Official | 312s | 1 | Contribute |
 | 20261204 | 原恒星 | WOVOP / 薛钦 / 洛天依 | 208s | 1 | Contribute |
 | 20261205 | 尘间星旅 Star Odyssey | 鈴木愛理 / HOYO-MiX | 195s | 1 | Contribute |
+| 20261206 | 耀斑 | HOYO-MiX / YMIR | 214s | 1 | Official |
