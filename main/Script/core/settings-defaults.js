@@ -36,9 +36,21 @@ export const DEFAULT_SETTINGS = {
     // 主开关默认关（新交互不请自来），开启后才允许越过壁纸模式；信息流可单独关闭。
     timeWallEnabled: false,
     feedEnabled: true,
-    // 信息流引用源：内置平台开关、自定义 RSS 引用源、账户个性化。
-    // 缺省对象为空，FeedMixin 会把未登记的内置源视为开启。
-    feedEnabledSources: {},
+    // 信息流引用源：默认只开 Google、必应、X、YouTube、B站，其余平台默认关闭。
+    feedEnabledSources: {
+        bing: true,
+        google: true,
+        twitter: true,
+        youtube: true,
+        bilibili: true,
+        baidu: false,
+        weibo: false,
+        xhs: false,
+        douyin: false,
+        toutiao: false,
+        yahoo: false,
+        sspai: false
+    },
     // 标签顺序；空数组时按内置定义顺序展示。
     feedSourceOrder: [],
     feedCustomSources: [],

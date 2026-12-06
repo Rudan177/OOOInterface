@@ -280,7 +280,12 @@ export const SettingsMixin = {
         if (savedSettings.timeWallEnabled !== undefined) result.timeWallEnabled = savedSettings.timeWallEnabled;
         if (savedSettings.feedEnabled !== undefined) result.feedEnabled = savedSettings.feedEnabled;
         if (savedSettings.feedEnabledSources && typeof savedSettings.feedEnabledSources === 'object') {
-            result.feedEnabledSources = savedSettings.feedEnabledSources;
+            // 与默认开关合并：新增平台的默认状态生效，用户已保存的选择优先。
+            result.feedEnabledSources = Object.assign(
+                {},
+                result.feedEnabledSources || {},
+                savedSettings.feedEnabledSources
+            );
         }
         if (savedSettings.feedCustomSources && Array.isArray(savedSettings.feedCustomSources)) {
             result.feedCustomSources = savedSettings.feedCustomSources

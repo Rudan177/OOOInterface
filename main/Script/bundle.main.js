@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：2fcb38fbb7345e23    模块数：50
+// 源码指纹：e7e225f0ec29b0ed    模块数：50
 // 入口：main/Script/core/main.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -761,9 +761,21 @@ const DEFAULT_SETTINGS = {
     // 主开关默认关（新交互不请自来），开启后才允许越过壁纸模式；信息流可单独关闭。
     timeWallEnabled: false,
     feedEnabled: true,
-    // 信息流引用源：内置平台开关、自定义 RSS 引用源、账户个性化。
-    // 缺省对象为空，FeedMixin 会把未登记的内置源视为开启。
-    feedEnabledSources: {},
+    // 信息流引用源：默认只开 Google、必应、X、YouTube、B站，其余平台默认关闭。
+    feedEnabledSources: {
+        bing: true,
+        google: true,
+        twitter: true,
+        youtube: true,
+        bilibili: true,
+        baidu: false,
+        weibo: false,
+        xhs: false,
+        douyin: false,
+        toutiao: false,
+        yahoo: false,
+        sspai: false
+    },
     // 标签顺序；空数组时按内置定义顺序展示。
     feedSourceOrder: [],
     feedCustomSources: [],
@@ -12708,7 +12720,9 @@ const FEED_SOURCE_DEFS = [
     { id: 'bilibili', name: 'B站', icon: 'smart_display', accent: '#00a1d6', accent2: '#fb7299', accentRgb: '0, 161, 214' },
     { id: 'toutiao', name: '今日头条', icon: 'feed', accent: '#f04142', accent2: '#ff7a45', accentRgb: '240, 65, 66' },
     { id: 'yahoo', name: '雅虎', icon: 'newspaper', accent: '#6001d2', accent2: '#d946ef', accentRgb: '96, 1, 210' },
-    { id: 'sspai', name: '少数派', icon: 'article', accent: '#d71a1b', accent2: '#ff6b6b', accentRgb: '215, 26, 27' }
+    { id: 'sspai', name: '少数派', icon: 'article', accent: '#d71a1b', accent2: '#ff6b6b', accentRgb: '215, 26, 27' },
+    { id: 'twitter', name: 'X', icon: 'public', accent: '#0f1419', accent2: '#536471', accentRgb: '15, 20, 25' },
+    { id: 'youtube', name: 'YouTube', icon: 'smart_display', accent: '#ff0000', accent2: '#ff6b6b', accentRgb: '255, 0, 0' }
 ];
 
 // 可登录并拉取账号内容的平台。抖音、小红书推荐接口有签名风控，
@@ -12721,6 +12735,8 @@ const FEED_ACCOUNT_DEFS = [
 const FEED_CACHE_TTL_MS = 5 * 60 * 1000;
 const FEED_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 const FEED_REQUEST_TIMEOUT_MS = 9000;
+// X 网页端公开访客 Bearer，仅用于读取公开趋势，不涉及账号数据。
+const TWITTER_BEARER = 'AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
 const FEED_MAX_ITEMS = 30;
 const FEED_IMAGE_WIDTH = 900;
 const FEED_IMAGE_HEIGHT = 560;
@@ -13320,6 +13336,10 @@ const FeedMixin = {
                 return this.fetchYahooFeed();
             case 'sspai':
                 return this.fetchSspaiFeed();
+            case 'twitter':
+                return this.fetchTwitterFeed();
+            case 'youtube':
+                return this.fetchYoutubeFeed();
             default:
                 throw new Error('未知的信息流来源');
         }
@@ -13382,6 +13402,116 @@ const FeedMixin = {
         const items = this.parseFeedXml(text, '少数派', url);
         if (!items.length) throw new Error('少数派暂无内容');
         return items;
+    },
+    /**
+     * X（推特）公开趋势：用访客令牌读取全球趋势，不涉及账号登录。
+     */
+    async fetchTwitterFeed() {
+        try {
+            return await this.requestTwitterTrends();
+        } catch (err) {
+            // 访客令牌过期时刷新一次再试。
+            this._twitterGuest = null;
+            return await this.requestTwitterTrends();
+        }
+    },
+    async requestTwitterTrends() {
+        this._twitterGuest = this._twitterGuest || {};
+        const now = Date.now();
+        if (!this._twitterGuest.token || now - this._twitterGuest.ts > 10 * 60 * 1000) {
+            const auth = await this.fetchFeedJSON('https://api.x.com/1.1/guest/activate.json', {
+                method: 'POST',
+                headers: { 'Authorization': 'Bearer ' + TWITTER_BEARER }
+            });
+            const token = auth && auth.guest_token;
+            if (!token) throw new Error('X 访客令牌获取失败');
+            this._twitterGuest = { token: token, ts: now };
+        }
+        const token = this._twitterGuest.token;
+        const json = await this.fetchFeedJSON('https://api.x.com/1.1/trends/place.json?id=1', {
+            headers: {
+                'Authorization': 'Bearer ' + TWITTER_BEARER,
+                'x-guest-token': token,
+                'x-csrf-token': token,
+                'Accept': 'application/json'
+            }
+        });
+        const trends = (Array.isArray(json) && json[0] && json[0].trends) || [];
+        const items = trends
+            .filter((entry) => entry && entry.name)
+            .slice(0, FEED_MAX_ITEMS)
+            .map((entry) => ({
+                title: entry.name,
+                desc: '',
+                url: 'https://x.com/search?q=' + encodeURIComponent(entry.query || entry.name),
+                hot: this.formatFeedCount(entry.tweet_volume),
+                meta: 'X 趋势',
+                time: ''
+            }));
+        if (!items.length) throw new Error('X 趋势暂无内容');
+        return items;
+    },
+    /**
+     * YouTube 热门：优先 Piped，失败再试 Invidious；均为公开数据，无个性化。
+     */
+    async fetchYoutubeFeed() {
+        const attempts = [
+            {
+                url: 'https://api.piped.private.coffee/trending?region=US',
+                parse: (json) => this.normalizePipedTrending(json)
+            },
+            {
+                url: 'https://yt.chocolatemoo53.com/api/v1/trending?region=US',
+                parse: (json) => this.normalizeInvidiousTrending(json)
+            }
+        ];
+        for (const attempt of attempts) {
+            try {
+                const json = await this.fetchFeedJSON(attempt.url);
+                const items = attempt.parse(json);
+                if (items.length) return items;
+            } catch (err) {
+                // 单个镜像不可用时继续尝试下一个。
+            }
+        }
+        throw new Error('YouTube 热门暂不可用');
+    },
+    normalizePipedTrending(list) {
+        if (!Array.isArray(list)) return [];
+        return list
+            .map((entry) => {
+                if (!entry || !entry.title) return null;
+                const match = String(entry.url || '').match(/[?&]v=([\w-]+)/);
+                const id = entry.videoId || (match && match[1]);
+                if (!id) return null;
+                return {
+                    title: entry.title,
+                    desc: entry.uploaderName || '',
+                    url: 'https://www.youtube.com/watch?v=' + id,
+                    hot: this.formatFeedCount(entry.views),
+                    meta: 'YouTube 热门',
+                    time: '',
+                    image: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg'
+                };
+            })
+            .filter(Boolean);
+    },
+    normalizeInvidiousTrending(list) {
+        if (!Array.isArray(list)) return [];
+        return list
+            .map((entry) => {
+                if (!entry || !entry.title || !entry.videoId) return null;
+                return {
+                    title: entry.title,
+                    desc: entry.author || '',
+                    url: 'https://www.youtube.com/watch?v=' + entry.videoId,
+                    hot: this.formatFeedCount(entry.viewCount),
+                    meta: 'YouTube 热门',
+                    time: '',
+                    image: 'https://i.ytimg.com/vi/' + entry.videoId + '/hqdefault.jpg'
+                };
+            })
+            .filter(Boolean);
     },
     async fetchCustomFeed(source) {
         const text = await this.fetchFeedText(source.url);
@@ -13465,12 +13595,14 @@ const FeedMixin = {
     async fetchWeiboFeed() {
         // 开启该平台的个性化后，优先读取账号自己的关注/推荐流。
         if (this.isFeedPersonalizedSource('weibo')) {
+            let accountItems = [];
             try {
-                const items = await this.fetchWeiboAccountFeed();
-                if (items.length) return items;
+                accountItems = await this.fetchWeiboAccountFeed();
             } catch (err) {
                 // 未登录或被风控时回退到公开热搜。
             }
+            if (accountItems.length) return accountItems;
+            this.notifyFeedAccountFallback('weibo', '微博');
         }
         const json = await this.fetchFeedJSON('https://weibo.com/ajax/side/hotSearch', {
             headers: { 'Accept': 'application/json' }
@@ -13557,12 +13689,14 @@ const FeedMixin = {
     async fetchBilibiliFeed() {
         // 开启该平台的个性化后，优先读取账号自己的观看历史。
         if (this.isFeedPersonalizedSource('bilibili')) {
+            let accountItems = [];
             try {
-                const items = await this.fetchBilibiliAccountFeed();
-                if (items.length) return items;
+                accountItems = await this.fetchBilibiliAccountFeed();
             } catch (err) {
                 // 未登录或被风控时回退到排行榜/热门。
             }
+            if (accountItems.length) return accountItems;
+            this.notifyFeedAccountFallback('bilibili', 'B站');
         }
         let json = await this.fetchFeedJSON('https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=all');
         let list = (json && json.data && json.data.list) || [];
@@ -13585,26 +13719,46 @@ const FeedMixin = {
             .filter((item) => this.isSafeFeedUrl(item.url));
     },
     /**
-     * 带登录 Cookie 读取 B 站观看历史，作为该平台的账号推荐内容。
+     * 带登录 Cookie 读取账号首页推荐流；失败返回空，由调用方回退。
      */
     async fetchBilibiliAccountFeed() {
-        const json = await this.fetchFeedJSON(
-            'https://api.bilibili.com/x/web-interface/history/cursor?ps=30&type=archive',
-            { credentials: 'include' }
-        );
-        const list = (json && json.data && json.data.list) || [];
+        const url = 'https://api.bilibili.com/x/web-interface/feed/rcmd' +
+            '?ps=30&fresh_idx=1&brush=0&fresh_type=4&feed_version=V8';
+        try {
+            const json = await this.fetchFeedJSON(url, {
+                credentials: 'include',
+                headers: { 'Accept': 'application/json' }
+            });
+            return this.normalizeBilibiliAccountItems(json);
+        } catch (err) {
+            return [];
+        }
+    },
+    normalizeBilibiliAccountItems(json) {
+        const data = json && json.data;
+        const list = (data && (data.item || data.items)) || [];
         return list
-            .filter((item) => item && item.title && item.history && item.history.bvid)
-            .map((item) => ({
-                title: item.title,
-                desc: [item.author_name, item.tag_name].filter(Boolean).join(' · '),
-                url: 'https://www.bilibili.com/video/' + item.history.bvid,
-                hot: '',
-                meta: 'B站观看历史',
-                time: '',
-                image: this.normalizeFeedImageUrl(item.pic || item.cover)
-            }))
+            .map((entry) => {
+                const bvid = entry && (entry.bvid || (entry.history && entry.history.bvid));
+                if (!entry || !entry.title || !bvid) return null;
+                return {
+                    title: entry.title,
+                    desc: entry.owner && entry.owner.name ? entry.owner.name : '',
+                    url: 'https://www.bilibili.com/video/' + bvid,
+                    hot: this.formatFeedCount(entry.stat && entry.stat.view),
+                    meta: 'B站推荐',
+                    time: '',
+                    image: this.normalizeFeedImageUrl(entry.pic)
+                };
+            })
+            .filter(Boolean)
             .filter((item) => this.isSafeFeedUrl(item.url));
+    },
+    notifyFeedAccountFallback(id, name) {
+        this._feedNoticeFlags = this._feedNoticeFlags || {};
+        if (this._feedNoticeFlags[id]) return;
+        this._feedNoticeFlags[id] = true;
+        this.showFeedNotice(name + '账号内容获取失败，已回退公开内容');
     },
     async fetchToutiaoFeed() {
         const json = await this.fetchFeedJSON('https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc');
@@ -17321,7 +17475,12 @@ const SettingsMixin = {
         if (savedSettings.timeWallEnabled !== undefined) result.timeWallEnabled = savedSettings.timeWallEnabled;
         if (savedSettings.feedEnabled !== undefined) result.feedEnabled = savedSettings.feedEnabled;
         if (savedSettings.feedEnabledSources && typeof savedSettings.feedEnabledSources === 'object') {
-            result.feedEnabledSources = savedSettings.feedEnabledSources;
+            // 与默认开关合并：新增平台的默认状态生效，用户已保存的选择优先。
+            result.feedEnabledSources = Object.assign(
+                {},
+                result.feedEnabledSources || {},
+                savedSettings.feedEnabledSources
+            );
         }
         if (savedSettings.feedCustomSources && Array.isArray(savedSettings.feedCustomSources)) {
             result.feedCustomSources = savedSettings.feedCustomSources
