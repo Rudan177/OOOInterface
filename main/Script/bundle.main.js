@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：c61228072a0465c9    模块数：51
+// 源码指纹：39ca914e416310eb    模块数：51
 // 入口：main/Script/core/main.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -12868,8 +12868,10 @@ const BILI_MIXIN_KEY_TAB = [
     22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52
 ];
 
-// YouTube InnerTube 的 Web 客户端版本；browse 接口用它返回账号首页推荐。
-const YOUTUBE_CLIENT_VERSION = '2.20241202.07.00';
+// YouTube InnerTube 的 Web 客户端配置；实际值会从 youtube.com 首页动态读取并缓存。
+// 这里的常量只作为读取失败时的兜底，版本过旧会被接口拒绝。
+const YOUTUBE_API_KEY = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
+const YOUTUBE_CLIENT_VERSION = '2.20261203.03.00';
 // X 首页 For You 时间线的 GraphQL 操作 ID，X 会定期轮换，失效时走公开趋势回退。
 const TWITTER_HOME_QUERY_ID = 'HJFjzBgCs16TqxewQOeLNg';
 const TWITTER_HOME_FEATURES = {
@@ -13569,13 +13571,15 @@ const FeedMixin = {
     async fetchTwitterFeed() {
         if (this.isFeedPersonalizedSource('twitter')) {
             let accountItems = [];
+            let reason = '';
             try {
                 accountItems = await this.fetchTwitterAccountFeed();
             } catch (err) {
                 // 未登录、Cookie 失效或风控时回退公开趋势。
+                reason = err && err.message;
             }
             if (accountItems.length) return accountItems;
-            this.notifyFeedAccountFallback('twitter', 'X');
+            this.notifyFeedAccountFallback('twitter', 'X', reason);
         }
         try {
             return await this.requestTwitterTrends();
@@ -13628,6 +13632,7 @@ const FeedMixin = {
         const csrf = await this.readFeedCookieValue('https://x.com/', 'ct0');
         const authToken = await this.readFeedCookieValue('https://x.com/', 'auth_token');
         if (!csrf || !authToken) throw new Error('未登录 X');
+        await this.ensureFeedRequestHeaders();
 
         const variables = JSON.stringify({
             count: 20,
@@ -13708,13 +13713,15 @@ const FeedMixin = {
     async fetchYoutubeFeed() {
         if (this.isFeedPersonalizedSource('youtube')) {
             let accountItems = [];
+            let reason = '';
             try {
                 accountItems = await this.fetchYoutubeAccountFeed();
             } catch (err) {
                 // 未登录或接口风控时回退到公开热门。
+                reason = err && err.message;
             }
             if (accountItems.length) return accountItems;
-            this.notifyFeedAccountFallback('youtube', 'YouTube');
+            this.notifyFeedAccountFallback('youtube', 'YouTube', reason);
         }
         const attempts = [
             {
@@ -13781,7 +13788,9 @@ const FeedMixin = {
     async fetchYoutubeAccountFeed() {
         const sapisid = await this.readFeedCookieValue('https://www.youtube.com/', 'SAPISID');
         if (!sapisid) throw new Error('未登录 YouTube');
-        const visitor = await this.readFeedCookieValue('https://www.youtube.com/', 'VISITOR_INFO1_LIVE');
+        await this.ensureFeedRequestHeaders();
+        const config = await this.getYoutubeWebConfig();
+        const visitor = config.visitor || '';
         const timestamp = Math.floor(Date.now() / 1000);
         const hash = await this.sha1Hex(timestamp + ' ' + sapisid + ' https://www.youtube.com');
         const headers = {
@@ -13797,21 +13806,52 @@ const FeedMixin = {
             context: {
                 client: {
                     clientName: 'WEB',
-                    clientVersion: YOUTUBE_CLIENT_VERSION,
+                    clientVersion: config.clientVersion,
                     hl: 'zh-CN',
                     gl: 'CN',
-                    visitorData: visitor || ''
+                    visitorData: visitor
                 }
             },
             browseId: 'FEwhat_to_watch'
         };
-        const json = await this.fetchFeedJSON('https://www.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+        const url = 'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false&key=' +
+            encodeURIComponent(config.apiKey);
+        const json = await this.fetchFeedJSON(url, {
             method: 'POST',
             credentials: 'include',
             headers: headers,
             body: JSON.stringify(body)
         });
         return this.normalizeYoutubeBrowseItems(json);
+    },
+    /**
+     * 从 youtube.com 首页读取当前 InnerTube 的 API Key、客户端版本与访客标识。
+     * 这些值随 YouTube 前端更新变化，写死会导致 browse 接口直接拒绝。
+     */
+    async getYoutubeWebConfig() {
+        const now = Date.now();
+        if (this._youtubeConfig && now - this._youtubeConfig.ts < 6 * 60 * 60 * 1000) {
+            return this._youtubeConfig;
+        }
+        const config = {
+            apiKey: YOUTUBE_API_KEY,
+            clientVersion: YOUTUBE_CLIENT_VERSION,
+            visitor: await this.readFeedCookieValue('https://www.youtube.com/', 'VISITOR_INFO1_LIVE'),
+            ts: now
+        };
+        try {
+            const html = await this.fetchFeedText('https://www.youtube.com/', { credentials: 'include' });
+            const apiKey = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
+            const clientVersion = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
+            const visitor = html.match(/"VISITOR_DATA":"([^"]+)"/);
+            if (apiKey) config.apiKey = apiKey[1];
+            if (clientVersion) config.clientVersion = clientVersion[1];
+            if (visitor) config.visitor = visitor[1];
+        } catch (err) {
+            // 读取失败时用兜底配置继续请求，由接口结果决定是否可用。
+        }
+        this._youtubeConfig = config;
+        return config;
     },
     normalizeYoutubeBrowseItems(json) {
         const items = [];
@@ -14035,13 +14075,15 @@ const FeedMixin = {
         // 开启该平台的个性化后，优先读取账号自己的观看历史。
         if (this.isFeedPersonalizedSource('bilibili')) {
             let accountItems = [];
+            let reason = '';
             try {
                 accountItems = await this.fetchBilibiliAccountFeed();
             } catch (err) {
                 // 未登录或被风控时回退到排行榜/热门。
+                reason = err && err.message;
             }
             if (accountItems.length) return accountItems;
-            this.notifyFeedAccountFallback('bilibili', 'B站');
+            this.notifyFeedAccountFallback('bilibili', 'B站', reason);
         }
         let json = await this.fetchFeedJSON('https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=all');
         let list = (json && json.data && json.data.list) || [];
@@ -14148,11 +14190,12 @@ const FeedMixin = {
             .filter(Boolean)
             .filter((item) => this.isSafeFeedUrl(item.url));
     },
-    notifyFeedAccountFallback(id, name) {
+    notifyFeedAccountFallback(id, name, reason) {
         this._feedNoticeFlags = this._feedNoticeFlags || {};
         if (this._feedNoticeFlags[id]) return;
         this._feedNoticeFlags[id] = true;
-        this.showFeedNotice(name + '账号内容获取失败，已回退公开内容');
+        const detail = reason ? '（' + reason + '）' : '';
+        this.showFeedNotice(name + '账号内容获取失败' + detail + '，已回退公开内容');
     },
     async fetchToutiaoFeed() {
         const json = await this.fetchFeedJSON('https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc');
@@ -15035,6 +15078,52 @@ const FeedMixin = {
         return Array.from(new Uint8Array(buffer))
             .map((byte) => byte.toString(16).padStart(2, '0'))
             .join('');
+    },
+    /**
+     * 给 YouTube / X 的账号接口补上 Referer 与 Origin。
+     * 这两个站点会校验请求来源，扩展页默认没有 Referer、Origin 也是 chrome-extension://。
+     */
+    async ensureFeedRequestHeaders() {
+        if (this._feedHeaderRulesReady) return;
+        this._feedHeaderRulesReady = true;
+        if (typeof chrome === 'undefined' || !chrome.declarativeNetRequest) return;
+
+        const buildRules = (withOrigin) => {
+            const makeRule = (id, domain, origin) => {
+                const requestHeaders = [
+                    { header: 'Referer', operation: 'set', value: origin + '/' }
+                ];
+                if (withOrigin) {
+                    requestHeaders.push({ header: 'Origin', operation: 'set', value: origin });
+                }
+                return {
+                    id: id,
+                    priority: 1,
+                    action: { type: 'modifyHeaders', requestHeaders: requestHeaders },
+                    condition: { requestDomains: [domain], resourceTypes: ['xmlhttprequest'] }
+                };
+            };
+            return [
+                makeRule(9201, 'youtube.com', 'https://www.youtube.com'),
+                makeRule(9202, 'x.com', 'https://x.com')
+            ];
+        };
+
+        try {
+            await chrome.declarativeNetRequest.updateSessionRules({
+                removeRuleIds: [9201, 9202],
+                addRules: buildRules(true)
+            });
+        } catch (err) {
+            try {
+                await chrome.declarativeNetRequest.updateSessionRules({
+                    removeRuleIds: [9201, 9202],
+                    addRules: buildRules(false)
+                });
+            } catch (e) {
+                // 规则不可用时仍按原样请求，由接口结果决定是否可用。
+            }
+        }
     },
     loginFeedAccount(id) {
         const account = FEED_ACCOUNT_DEFS.find((item) => item.id === id);
