@@ -5,6 +5,7 @@
  */
 
 import { attachSortableList } from '../sortable.js';
+import { md5Hex } from '../md5.js';
 
 // 来源顺序即标签顺序；每个来源保留一组双色渐变，用于封面艺术与激活态。
 const FEED_SOURCE_DEFS = [
@@ -26,7 +27,9 @@ const FEED_SOURCE_DEFS = [
 // 扩展内拿不到账号内容，因此不提供个性化入口。
 const FEED_ACCOUNT_DEFS = [
     { id: 'weibo', name: '微博', icon: 'tag', url: 'https://weibo.com/', cookieUrl: 'https://weibo.com/', cookieName: 'SUB' },
-    { id: 'bilibili', name: 'B站', icon: 'smart_display', url: 'https://www.bilibili.com/', cookieUrl: 'https://www.bilibili.com/', cookieName: 'SESSDATA' }
+    { id: 'bilibili', name: 'B站', icon: 'smart_display', url: 'https://www.bilibili.com/', cookieUrl: 'https://www.bilibili.com/', cookieName: 'SESSDATA' },
+    { id: 'youtube', name: 'YouTube', icon: 'smart_display', url: 'https://www.youtube.com/', cookieUrl: 'https://www.youtube.com/', cookieName: 'SAPISID' },
+    { id: 'twitter', name: 'X', icon: 'public', url: 'https://x.com/', cookieUrl: 'https://x.com/', cookieName: 'auth_token' }
 ];
 
 const FEED_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -37,6 +40,47 @@ const TWITTER_BEARER = 'AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4p
 const FEED_MAX_ITEMS = 30;
 const FEED_IMAGE_WIDTH = 900;
 const FEED_IMAGE_HEIGHT = 560;
+
+// B 站 WBI 签名的字符重排表：img_key + sub_key 按此顺序取字符得到 mixin_key。
+const BILI_MIXIN_KEY_TAB = [
+    46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35,
+    27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13,
+    37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4,
+    22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52
+];
+
+// YouTube InnerTube 的 Web 客户端版本；browse 接口用它返回账号首页推荐。
+const YOUTUBE_CLIENT_VERSION = '2.20241202.07.00';
+// X 首页 For You 时间线的 GraphQL 操作 ID，X 会定期轮换，失效时走公开趋势回退。
+const TWITTER_HOME_QUERY_ID = 'HJFjzBgCs16TqxewQOeLNg';
+const TWITTER_HOME_FEATURES = {
+    rweb_video_screen_enabled: false,
+    profile_label_improvements_pcf_label_in_post_enabled: true,
+    responsive_web_profile_redirect_enabled: false,
+    rweb_tipjar_consumption_enabled: false,
+    verified_phone_label_enabled: false,
+    creator_subscriptions_tweet_preview_api_enabled: true,
+    responsive_web_graphql_timeline_navigation_enabled: true,
+    responsive_web_graphql_skip_user_profile_image_extensions_enabled: false,
+    premium_content_api_read_enabled: false,
+    communities_web_enable_tweet_community_results_fetch: true,
+    c9s_tweet_anatomy_moderator_badge_enabled: true,
+    articles_preview_enabled: true,
+    responsive_web_edit_tweet_api_enabled: true,
+    graphql_is_translatable_rweb_tweet_is_translatable_enabled: true,
+    view_counts_everywhere_api_enabled: true,
+    longform_notetweets_consumption_enabled: true,
+    responsive_web_twitter_article_tweet_consumption_enabled: true,
+    tweet_awards_web_tipping_enabled: false,
+    content_disclosure_indicator_enabled: true,
+    content_disclosure_ai_generated_indicator_enabled: true,
+    freedom_of_speech_not_reach_fetch_enabled: true,
+    standardized_nudges_misinfo: true,
+    tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled: true,
+    longform_notetweets_rich_text_read_enabled: true,
+    longform_notetweets_inline_media_enabled: false,
+    responsive_web_enhance_cards_enabled: false
+};
 
 // 无配图来源的兜底图片池：按标题关键词选分类，离线时再回退到品牌站位封面。
 const FEED_IMAGE_POOL = {
@@ -701,9 +745,19 @@ export const FeedMixin = {
         return items;
     },
     /**
-     * X（推特）公开趋势：用访客令牌读取全球趋势，不涉及账号登录。
+     * X（推特）：开启个性化后读取账号 For You 时间线，失败回退公开趋势。
      */
     async fetchTwitterFeed() {
+        if (this.isFeedPersonalizedSource('twitter')) {
+            let accountItems = [];
+            try {
+                accountItems = await this.fetchTwitterAccountFeed();
+            } catch (err) {
+                // 未登录、Cookie 失效或风控时回退公开趋势。
+            }
+            if (accountItems.length) return accountItems;
+            this.notifyFeedAccountFallback('twitter', 'X');
+        }
         try {
             return await this.requestTwitterTrends();
         } catch (err) {
@@ -749,9 +803,100 @@ export const FeedMixin = {
         return items;
     },
     /**
-     * YouTube 热门：优先 Piped，失败再试 Invidious；均为公开数据，无个性化。
+     * 带登录 Cookie 读取 X 账号首页 For You 时间线；失败由调用方回退公开趋势。
+     */
+    async fetchTwitterAccountFeed() {
+        const csrf = await this.readFeedCookieValue('https://x.com/', 'ct0');
+        const authToken = await this.readFeedCookieValue('https://x.com/', 'auth_token');
+        if (!csrf || !authToken) throw new Error('未登录 X');
+
+        const variables = JSON.stringify({
+            count: 20,
+            includePromotedContent: false,
+            latestControlAvailable: true,
+            requestContext: 'launch',
+            withCommunity: true
+        });
+        const features = JSON.stringify(TWITTER_HOME_FEATURES);
+        const url = 'https://x.com/i/api/graphql/' + TWITTER_HOME_QUERY_ID + '/HomeTimeline' +
+            '?variables=' + encodeURIComponent(variables) +
+            '&features=' + encodeURIComponent(features);
+        const json = await this.fetchFeedJSON(url, {
+            credentials: 'include',
+            headers: {
+                'Authorization': 'Bearer ' + TWITTER_BEARER,
+                'x-csrf-token': csrf,
+                'x-twitter-auth-type': 'OAuth2Session',
+                'x-twitter-active-user': 'yes',
+                'x-twitter-client-language': 'zh-cn',
+                'Accept': 'application/json'
+            }
+        });
+        return this.normalizeTwitterHomeItems(json);
+    },
+    normalizeTwitterHomeItems(json) {
+        const instructions = (json && json.data && json.data.home &&
+            json.data.home.home_timeline_urt && json.data.home.home_timeline_urt.instructions) || [];
+        const items = [];
+        const seen = new Set();
+
+        const pushTweet = (content) => {
+            if (!content || content.promotedMetadata) return;
+            const result = content.tweet_results && content.tweet_results.result;
+            if (!result) return;
+            const tweet = result.tweet || result;
+            const legacy = tweet.legacy || {};
+            const id = tweet.rest_id;
+            if (!id || seen.has(id)) return;
+            const user = (tweet.core && tweet.core.user_results && tweet.core.user_results.result) ||
+                (result.core && result.core.user_results && result.core.user_results.result) || {};
+            const userLegacy = user.legacy || user.core || {};
+            const screenName = userLegacy.screen_name || '';
+            const noteText = (tweet.note_tweet && tweet.note_tweet.note_tweet_results &&
+                tweet.note_tweet.note_tweet_results.result &&
+                tweet.note_tweet.note_tweet_results.result.text) || '';
+            const text = this.stripFeedTags(noteText || legacy.full_text || '')
+                .replace(/\s+/g, ' ').trim();
+            if (!text) return;
+            seen.add(id);
+            items.push({
+                title: this.trimFeedText(text, 90),
+                desc: screenName ? '@' + screenName : '',
+                url: 'https://x.com/' + (screenName || '_') + '/status/' + id,
+                hot: this.formatFeedCount(legacy.favorite_count),
+                meta: 'X 推荐',
+                time: '',
+                image: ''
+            });
+        };
+
+        instructions.forEach((instruction) => {
+            (instruction.entries || []).forEach((entry) => {
+                const content = entry.content;
+                if (!content) return;
+                if (Array.isArray(content.items)) {
+                    content.items.forEach((item) => pushTweet(item.item && item.item.itemContent));
+                } else {
+                    pushTweet(content.itemContent);
+                }
+            });
+        });
+        return items;
+    },
+    /**
+     * YouTube：开启个性化后读取账号首页推荐流，失败回退公开热门。
      */
     async fetchYoutubeFeed() {
+        if (this.isFeedPersonalizedSource('youtube')) {
+            let accountItems = [];
+            try {
+                accountItems = await this.fetchYoutubeAccountFeed();
+            } catch (err) {
+                // 未登录或接口风控时回退到公开热门。
+            }
+            if (accountItems.length) return accountItems;
+            this.notifyFeedAccountFallback('youtube', 'YouTube');
+        }
         const attempts = [
             {
                 url: 'https://api.piped.private.coffee/trending?region=US',
@@ -809,6 +954,90 @@ export const FeedMixin = {
                 };
             })
             .filter(Boolean);
+    },
+    /**
+     * 带登录 Cookie 读取 YouTube 账号首页推荐流。
+     * InnerTube 需要 SAPISIDHASH：用 SAPISID Cookie 与时间戳做 SHA-1 证明账号身份。
+     */
+    async fetchYoutubeAccountFeed() {
+        const sapisid = await this.readFeedCookieValue('https://www.youtube.com/', 'SAPISID');
+        if (!sapisid) throw new Error('未登录 YouTube');
+        const visitor = await this.readFeedCookieValue('https://www.youtube.com/', 'VISITOR_INFO1_LIVE');
+        const timestamp = Math.floor(Date.now() / 1000);
+        const hash = await this.sha1Hex(timestamp + ' ' + sapisid + ' https://www.youtube.com');
+        const headers = {
+            'Content-Type': 'application/json',
+            'Authorization': 'SAPISIDHASH ' + timestamp + '_' + hash,
+            'X-Goog-AuthUser': '0',
+            'X-Origin': 'https://www.youtube.com',
+            'Accept': 'application/json'
+        };
+        if (visitor) headers['X-Goog-Visitor-Id'] = visitor;
+
+        const body = {
+            context: {
+                client: {
+                    clientName: 'WEB',
+                    clientVersion: YOUTUBE_CLIENT_VERSION,
+                    hl: 'zh-CN',
+                    gl: 'CN',
+                    visitorData: visitor || ''
+                }
+            },
+            browseId: 'FEwhat_to_watch'
+        };
+        const json = await this.fetchFeedJSON('https://www.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+            method: 'POST',
+            credentials: 'include',
+            headers: headers,
+            body: JSON.stringify(body)
+        });
+        return this.normalizeYoutubeBrowseItems(json);
+    },
+    normalizeYoutubeBrowseItems(json) {
+        const items = [];
+        const seen = new Set();
+        const readText = (node) => {
+            if (!node) return '';
+            if (Array.isArray(node.runs)) {
+                return node.runs.map((run) => run.text || '').join('');
+            }
+            return node.simpleText || '';
+        };
+
+        const walk = (node) => {
+            if (!node || typeof node !== 'object') return;
+            if (Array.isArray(node)) {
+                node.forEach(walk);
+                return;
+            }
+            const video = node.videoRenderer || node.gridVideoRenderer || node.compactVideoRenderer;
+            if (video && video.videoId && !seen.has(video.videoId)) {
+                const title = readText(video.title) || readText(video.headline);
+                if (!title) return;
+                seen.add(video.videoId);
+                const thumbnails = (video.thumbnail && video.thumbnail.thumbnails) || [];
+                const thumb = thumbnails.length ? thumbnails[thumbnails.length - 1].url : '';
+                items.push({
+                    title: title,
+                    desc: readText(video.ownerText) ||
+                        readText(video.shortBylineText) ||
+                        readText(video.channelName) ||
+                        '',
+                    url: 'https://www.youtube.com/watch?v=' + video.videoId,
+                    hot: readText(video.viewCountText) || readText(video.shortViewCountText) || '',
+                    meta: 'YouTube 推荐',
+                    time: readText(video.publishedTimeText) || readText(video.lengthText) || '',
+                    image: this.normalizeFeedImageUrl(thumb) ||
+                        ('https://i.ytimg.com/vi/' + video.videoId + '/hqdefault.jpg')
+                });
+                return;
+            }
+            Object.keys(node).forEach((key) => walk(node[key]));
+        };
+
+        walk(json);
+        return items.filter((item) => this.isSafeFeedUrl(item.url));
     },
     async fetchCustomFeed(source) {
         const text = await this.fetchFeedText(source.url);
@@ -1016,34 +1245,83 @@ export const FeedMixin = {
             .filter((item) => this.isSafeFeedUrl(item.url));
     },
     /**
-     * 带登录 Cookie 读取账号首页推荐流；失败返回空，由调用方回退。
+     * 带登录 Cookie 读取账号首页推荐流。
+     * 首页推荐接口要求 WBI 签名，缺少 w_rid/wts 会被风控拒绝。
      */
     async fetchBilibiliAccountFeed() {
-        const url = 'https://api.bilibili.com/x/web-interface/feed/rcmd' +
-            '?ps=30&fresh_idx=1&brush=0&fresh_type=4&feed_version=V8';
-        try {
-            const json = await this.fetchFeedJSON(url, {
-                credentials: 'include',
-                headers: { 'Accept': 'application/json' }
-            });
-            return this.normalizeBilibiliAccountItems(json);
-        } catch (err) {
-            return [];
+        const keys = await this.getBilibiliWbiKeys();
+        const query = this.signBilibiliWbi({
+            ps: 30,
+            fresh_type: 4,
+            fresh_idx: 1,
+            fresh_idx_1h: 1,
+            brush: 0,
+            feed_version: 'V8',
+            homepage_ver: 1
+        }, keys.imgKey, keys.subKey);
+        const url = 'https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd?' + query;
+        const json = await this.fetchFeedJSON(url, {
+            credentials: 'include',
+            headers: { 'Accept': 'application/json' }
+        });
+        const items = this.normalizeBilibiliAccountItems(json);
+        if (!items.length) throw new Error('B站账号推荐为空');
+        return items;
+    },
+    async getBilibiliWbiKeys() {
+        const now = Date.now();
+        if (this._bilibiliWbi && now - this._bilibiliWbi.ts < 30 * 60 * 1000) {
+            return this._bilibiliWbi;
         }
+        const json = await this.fetchFeedJSON('https://api.bilibili.com/x/web-interface/nav', {
+            credentials: 'include',
+            headers: { 'Accept': 'application/json' }
+        });
+        const wbi = json && json.data && json.data.wbi_img;
+        if (!wbi || !wbi.img_url || !wbi.sub_url) throw new Error('B站签名口令获取失败');
+        const pickKey = (url) => String(url).split('/').pop().split('.')[0];
+        this._bilibiliWbi = {
+            imgKey: pickKey(wbi.img_url),
+            subKey: pickKey(wbi.sub_url),
+            ts: now
+        };
+        return this._bilibiliWbi;
+    },
+    /**
+     * WBI 签名：参数按键名升序编码后拼接 mixin_key 求 MD5，得到 w_rid。
+     */
+    signBilibiliWbi(params, imgKey, subKey) {
+        const raw = imgKey + subKey;
+        const mixinKey = BILI_MIXIN_KEY_TAB
+            .map((index) => raw[index] || '')
+            .join('')
+            .slice(0, 32);
+        const all = Object.assign({}, params, { wts: Math.floor(Date.now() / 1000) });
+        const query = Object.keys(all)
+            .sort()
+            .map((key) => encodeURIComponent(key) + '=' +
+                encodeURIComponent(String(all[key]).replace(/[!'()*]/g, '')))
+            .join('&');
+        return query + '&w_rid=' + md5Hex(query + mixinKey);
     },
     normalizeBilibiliAccountItems(json) {
         const data = json && json.data;
         const list = (data && (data.item || data.items)) || [];
         return list
             .map((entry) => {
-                const bvid = entry && (entry.bvid || (entry.history && entry.history.bvid));
-                if (!entry || !entry.title || !bvid) return null;
+                if (!entry || !entry.title) return null;
+                const bvid = entry.bvid || (entry.history && entry.history.bvid);
+                // 首页推荐会混入直播与推广，只保留能直接打开的普通视频。
+                if (entry.goto && entry.goto !== 'av') return null;
+                const url = entry.uri || (bvid ? 'https://www.bilibili.com/video/' + bvid : '');
+                if (!url) return null;
+                const reason = entry.rcmd_reason && entry.rcmd_reason.content;
                 return {
                     title: entry.title,
                     desc: entry.owner && entry.owner.name ? entry.owner.name : '',
-                    url: 'https://www.bilibili.com/video/' + bvid,
+                    url: url,
                     hot: this.formatFeedCount(entry.stat && entry.stat.view),
-                    meta: 'B站推荐',
+                    meta: reason || 'B站推荐',
                     time: '',
                     image: this.normalizeFeedImageUrl(entry.pic)
                 };
@@ -1906,6 +2184,38 @@ export const FeedMixin = {
                 finish(null);
             }
         });
+    },
+    readFeedCookieValue(url, name) {
+        return new Promise((resolve) => {
+            let settled = false;
+            const finish = (value) => {
+                if (settled) return;
+                settled = true;
+                resolve(value || '');
+            };
+            try {
+                if (typeof chrome === 'undefined' || !chrome.cookies) {
+                    finish('');
+                    return;
+                }
+                const result = chrome.cookies.get({ url: url, name: name }, (cookie) => {
+                    finish(cookie && cookie.value ? cookie.value : '');
+                });
+                if (result && typeof result.then === 'function') {
+                    result.then((cookie) => finish(cookie && cookie.value ? cookie.value : ''))
+                        .catch(() => finish(''));
+                }
+            } catch (err) {
+                finish('');
+            }
+        });
+    },
+    async sha1Hex(text) {
+        const data = new TextEncoder().encode(text);
+        const buffer = await crypto.subtle.digest('SHA-1', data);
+        return Array.from(new Uint8Array(buffer))
+            .map((byte) => byte.toString(16).padStart(2, '0'))
+            .join('');
     },
     loginFeedAccount(id) {
         const account = FEED_ACCOUNT_DEFS.find((item) => item.id === id);
