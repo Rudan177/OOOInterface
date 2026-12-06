@@ -224,6 +224,7 @@ export const TimeWallMixin = {
                 statusBar.offsetHeight;
                 statusBar.classList.remove('no-transition');
             }
+            if (typeof this.onLeaveFeed === 'function') this.onLeaveFeed();
             this.updateStatusBarTextContrast();
         };
 
@@ -350,12 +351,14 @@ export const TimeWallMixin = {
         const statusBar = document.getElementById('status-bar');
         if (statusBar) statusBar.classList.add('visible');
         this.startStatusBarTimer();
+        if (typeof this.onEnterFeed === 'function') this.onEnterFeed();
     },
     exitFeed() {
         if (this.viewStage < VIEW_STAGE_FEED) return;
 
         this.viewStage = VIEW_STAGE_TIME_WALL;
         document.body.classList.remove('feed-mode');
+        if (typeof this.onLeaveFeed === 'function') this.onLeaveFeed();
     },
     clearTimeWallState() {
         const wasExtendedStage = this.viewStage >= VIEW_STAGE_TIME_WALL;
@@ -375,6 +378,7 @@ export const TimeWallMixin = {
             'status-bar-clock-exit', 'status-bar-hidden'
         );
         this.viewStage = VIEW_STAGE_HOME;
+        if (typeof this.onLeaveFeed === 'function') this.onLeaveFeed();
         if (wasExtendedStage) {
             this.releaseClockInStatusBar();
         }
@@ -471,8 +475,6 @@ export const TimeWallMixin = {
     applyTimeWallSettings() {
         const toggle = document.getElementById('time-wall-toggle');
         if (toggle) toggle.checked = !!this.settings.timeWallEnabled;
-        const feedToggle = document.getElementById('feed-toggle');
-        if (feedToggle) feedToggle.checked = !!this.settings.feedEnabled;
         const feedGroup = document.getElementById('feed-toggle-group');
         if (feedGroup) feedGroup.style.display = this.settings.timeWallEnabled ? 'block' : 'none';
 
@@ -484,5 +486,7 @@ export const TimeWallMixin = {
             // 高级视觉效果等开关变化时，重新计算时钟的模糊配色。
             this.updateStatusBarTextContrast();
         }
+
+        if (typeof this.syncFeedSettingsUI === 'function') this.syncFeedSettingsUI();
     }
 };

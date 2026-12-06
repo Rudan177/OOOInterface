@@ -1,4 +1,4 @@
-const VERSION = "5.3:35-BS262";
+const VERSION = "5.3:35-BS264.12";
 const PACKAGE_ID = "0xB9c4E5DCAC4201bf";
 const PACKAGE_FLAG = "Beta";
 const PRODUCT_NAME = "OOOInterface 35";

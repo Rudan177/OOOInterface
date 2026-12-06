@@ -34,12 +34,37 @@
          必须是 body 的直接子元素：position: fixed 一旦被带 transform/filter 的祖先包住就退化。 -->
     <div id="wallpaper-format-corner" class="wallpaper-format-corner"></div>
 
-    <!-- 信息流占位页：进入后隐藏主容器，只保留开发中提示。 -->
+    <!-- 信息流：覆盖在壁纸之上的聚合面板，内容由 FeedMixin 拉取并渲染。 -->
     <div id="feed-view" class="feed-view" aria-hidden="true">
-        <div class="feed-dev-card">
-            <span class="material-icons feed-dev-icon">dynamic_feed</span>
-            <div class="feed-dev-title">信息流</div>
-            <div class="feed-dev-desc">功能正在开发中</div>
+        <div class="feed-pull-hint" id="feed-pull-hint" aria-hidden="true">
+            <span class="material-icons">keyboard_arrow_up</span>
+            <span id="feed-pull-hint-label">继续滑动返回</span>
+        </div>
+        <div class="feed-shell">
+            <header class="feed-header">
+                <div class="feed-heading">
+                    <span class="material-icons feed-heading-icon">dynamic_feed</span>
+                    <div class="feed-heading-text">
+                        <h2 class="feed-title">信息流</h2>
+                        <p class="feed-subtitle">实时热点与资讯</p>
+                    </div>
+                </div>
+                <div class="feed-actions">
+                    <span class="feed-updated" id="feed-updated"></span>
+                    <button type="button" class="feed-icon-btn" id="feed-refresh" title="刷新" aria-label="刷新">
+                        <span class="material-icons">refresh</span>
+                    </button>
+                    <button type="button" class="feed-icon-btn" id="feed-close" title="返回时间墙" aria-label="返回时间墙">
+                        <span class="material-icons">close</span>
+                    </button>
+                </div>
+            </header>
+            <nav class="feed-tabs" id="feed-tabs" role="tablist" aria-label="信息流来源"></nav>
+            <div class="feed-body">
+                <div class="feed-scroll" id="feed-scroll">
+                    <div class="feed-list" id="feed-list" aria-live="polite"></div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -439,12 +464,10 @@
                         </div>
                         <!-- 信息流：时间墙开启后才可配置；关闭时上滑只停在时间墙。 -->
                         <div class="setting-group" id="feed-toggle-group" style="padding-left: 20px; display: none;">
-                            <div class="switch-label">
-                                <span class="setting-label">信息流</span>
-                                <label class="switch">
-                                    <input type="checkbox" id="feed-toggle">
-                                    <span class="slider"></span>
-                                </label>
+                            <label>信息流:</label>
+                            <div class="custom-select">
+                                <div class="select-selected select-drill" id="feed-settings-drill">管理信息流</div>
+                                <div class="select-items select-hide"></div>
                             </div>
                         </div>
 

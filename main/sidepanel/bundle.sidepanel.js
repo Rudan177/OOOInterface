@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：fa4265c66c6741e4    模块数：15
+// 源码指纹：66d86b465794d3fb    模块数：15
 // 入口：main/sidepanel/sidepanel.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -2591,6 +2591,17 @@ const DEFAULT_SETTINGS = {
     // 主开关默认关（新交互不请自来），开启后才允许越过壁纸模式；信息流可单独关闭。
     timeWallEnabled: false,
     feedEnabled: true,
+    // 信息流引用源：内置平台开关、自定义 RSS 引用源、账户个性化。
+    // 缺省对象为空，FeedMixin 会把未登记的内置源视为开启。
+    feedEnabledSources: {},
+    // 标签顺序；空数组时按内置定义顺序展示。
+    feedSourceOrder: [],
+    feedCustomSources: [],
+    // 按平台记录是否开启个性化推荐。
+    feedPersonalizedSources: {},
+    feedPersonalized: false,
+    feedInterest: [],
+    feedInterestSources: {},
     wallpaperDarkDim: true,
     wallpaperFill: true,
     colorScheme: 'green',

@@ -8843,52 +8843,1310 @@ body.time-wall-mode.time-wall-leaving #quick-access-sidebar .quick-access-sideba
 }
 
 /* 信息流里保留搜索框与引擎按钮，不再淡出主容器：
-   给它们加 opacity 会让内部的 backdrop-filter 在过渡中失效。 */
+   面板只占搜索框与底部铭牌之间，列表在面板内部滚动。
+   进出场沿用设置面板的缩放淡入淡出，不使用一次性 keyframes，
+   这样退场也有对称动画。 */
 .feed-view {
     position: fixed;
     inset: 0;
     z-index: 24;
     display: flex;
-    align-items: center;
+    align-items: stretch;
     justify-content: center;
-    padding: 110px 24px 200px;
+    padding: 64px 28px 168px;
     visibility: hidden;
     pointer-events: none;
-    transition: visibility 0.3s ease;
+    /* 隐藏时等面板退场动画结束再收起，出场时立即可见。 */
+    transition: visibility 0s linear 0.4s;
+    color: var(--text-color);
 }
 
+/* 覆盖层本身不接收指针事件，让上下方的搜索框与铭牌继续可用；
+   只有面板区域拦截事件。 */
 body.feed-mode .feed-view {
     visibility: visible;
+    transition-delay: 0s;
 }
 
-.feed-dev-card {
+/* 到顶继续滑动时的返回提示，位于面板上方的留白里。 */
+.feed-pull-hint {
+    position: absolute;
+    /* 放在顶部小钟下方、面板上方的留白里，避免和时钟重叠。 */
+    top: 42px;
+    left: 50%;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 14px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.28);
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    color: #fff;
+    font-size: 11px;
+    letter-spacing: 0.02em;
+    opacity: 0;
+    transform: translate(-50%, -6px);
+    pointer-events: none;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.feed-pull-hint .material-icons {
+    font-size: 14px;
+}
+
+.feed-view.feed-pulling .feed-pull-hint {
+    opacity: var(--feed-pull-opacity, 0);
+    transform: translate(-50%, 0);
+}
+
+.feed-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    max-width: 1120px;
+    height: 100%;
+    margin: 0 auto;
+    padding: 16px 18px 18px;
+    overflow: hidden;
+    border-radius: 16px;
+    background: var(--surface-color);
+    border: 1px solid var(--border-color);
+    box-shadow: none;
+    position: relative;
+    isolation: isolate;
+    pointer-events: auto;
+    /* 与设置面板一致：缩放淡入淡出，进出场使用同一条过渡。 */
+    transform: scale(0.92) translateY(20px);
+    opacity: 0;
+    transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1),
+        opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 顶部柔光，替代厚重的投影。 */
+.feed-shell::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background:
+        radial-gradient(120% 70% at 50% -10%, rgba(255, 255, 255, 0.16), transparent 55%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 22%);
+}
+
+.feed-shell > * {
+    position: relative;
+    z-index: 1;
+}
+
+body.feed-mode .feed-shell {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+}
+
+/* 搜索框聚焦放大时，整块面板上移，给搜索框和下拉留出空间。 */
+body.feed-mode.focus-search-active .feed-shell {
+    transform: translateY(-28px);
+}
+
+/* 退场过程中面板不再接收点击，避免误触正在消失的内容。 */
+body:not(.feed-mode) .feed-shell {
+    pointer-events: none;
+}
+
+/* 高级视觉效果：沿用右侧设置面板的玻璃配方。 */
+body.dynamic-blur .feed-shell {
+    background: rgba(var(--surface-color-rgb), 0.5);
+    backdrop-filter: blur(120px) saturate(1.6);
+    -webkit-backdrop-filter: blur(120px) saturate(1.6);
+    border-color: rgba(255, 255, 255, 0.3);
+}
+
+@media (prefers-color-scheme: light) {
+    body.dynamic-blur .feed-shell {
+        background: rgba(235, 237, 240, 0.65);
+        border-color: rgba(0, 0, 0, 0.08);
+    }
+}
+
+.feed-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex: none;
+}
+
+.feed-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.feed-heading-icon {
+    font-size: 20px;
+    color: var(--scheme-accent);
+}
+
+.feed-heading-text {
+    min-width: 0;
+}
+
+.feed-title {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.feed-subtitle {
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.feed-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+}
+
+.feed-updated {
+    font-size: 12px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+.feed-icon-btn {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--border-color);
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-color);
+    cursor: pointer;
+    transition: background-color 0.2s ease, transform 0.2s ease;
+}
+
+.feed-icon-btn:hover {
+    background: var(--surface-variant);
+    transform: translateY(-1px);
+}
+
+.feed-icon-btn:active {
+    transform: translateY(0);
+}
+
+body.dynamic-blur .feed-icon-btn {
+    background: rgba(var(--surface-color-rgb), 0.35);
+    border-color: rgba(255, 255, 255, 0.3);
+}
+
+body.dynamic-blur .feed-icon-btn:hover {
+    background: rgba(var(--surface-color-rgb), 0.7);
+}
+
+.feed-icon-btn .material-icons {
+    font-size: 18px;
+}
+
+#feed-refresh.loading .material-icons {
+    animation: feed-refresh-spin 0.9s linear infinite;
+}
+
+@keyframes feed-refresh-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.feed-tabs {
+    display: flex;
+    gap: 8px;
+    flex: none;
+    padding: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.feed-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.feed-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    padding: 8px 16px;
+    border: none;
+    border-radius: 24px;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.feed-tab:hover {
+    background: var(--surface-variant);
+    color: var(--text-color);
+}
+
+.feed-tab.active {
+    background: linear-gradient(135deg, var(--feed-accent), var(--feed-accent-2));
+    color: #fff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.feed-tab .material-icons {
+    font-size: 18px;
+}
+
+.feed-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+}
+
+.feed-scroll {
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px 4px 8px 0;
+    margin-right: -4px;
+}
+
+.feed-scroll::-webkit-scrollbar {
+    width: 6px;
+}
+
+.feed-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.feed-scroll::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: var(--border-color);
+}
+
+.feed-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 12px;
+    align-content: start;
+    /* 到顶拉伸只作用于内容，面板与时钟位置保持不变。 */
+    transform: translateY(var(--feed-pull-y, 0));
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    --feed-accent: #00ae90;
+    --feed-accent-2: #6ee7b7;
+    --feed-accent-rgb: 0, 174, 144;
+}
+
+/* 拉伸阶段取消过渡保证跟手，松开后短过渡回弹。 */
+.feed-view.feed-pulling .feed-list {
+    transition: none;
+}
+
+.feed-view.feed-pull-release .feed-list {
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 大图卡片：封面使用来源双色渐变或真实配图，首条作为跨栏精选。 */
+.feed-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    border-radius: 18px;
+    background: rgba(var(--surface-color-rgb), 0.42);
+    border: 1px solid var(--border-color);
+    color: var(--text-color);
+    text-decoration: none;
+    box-shadow: none;
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+        box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+/* 卡片边缘的一圈渐变高光，替代投影。 */
+.feed-card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    padding: 1px;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(135deg,
+        rgba(255, 255, 255, 0.5), transparent 30%,
+        transparent 66%, rgba(var(--feed-accent-rgb), 0.5));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0.55;
+    transition: opacity 0.3s ease;
+}
+
+.feed-card:hover::after {
+    opacity: 1;
+}
+
+body.dynamic-blur .feed-card {
+    background: rgba(var(--surface-color-rgb), 0.3);
+    border-color: rgba(255, 255, 255, 0.16);
+}
+
+@media (prefers-color-scheme: light) {
+    body.dynamic-blur .feed-card {
+        background: rgba(255, 255, 255, 0.55);
+        border-color: rgba(0, 0, 0, 0.06);
+    }
+}
+
+.feed-card:hover {
+    transform: translateY(-4px);
+    border-color: rgba(var(--feed-accent-rgb), 0.55);
+    box-shadow: 0 0 0 1px rgba(var(--feed-accent-rgb), 0.35),
+        0 0 26px rgba(var(--feed-accent-rgb), 0.16);
+}
+
+.feed-card--featured {
+    grid-column: span 2;
+    grid-row: span 2;
+}
+
+.feed-card--featured .feed-card-cover {
+    flex: 1;
+    height: auto;
+    min-height: 180px;
+}
+
+.feed-card-cover {
+    position: relative;
+    display: block;
+    flex: none;
+    height: 118px;
+    overflow: hidden;
+    isolation: isolate;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    /* 品牌站位底：宣传物料同款的嫩绿到青蓝渐变。 */
+    background:
+        radial-gradient(120% 90% at 14% 0%, rgba(255, 255, 255, 0.42), transparent 58%),
+        linear-gradient(150deg, #8bdf74 0%, #87e0b2 48%, #83d9e6 100%);
+}
+
+/* 图片加载中：不显示品牌站位，先用中性骨架，等真正加载完成再显示图片。 */
+.feed-card-cover--loading {
+    background: var(--surface-variant);
+    animation: feed-skeleton-pulse 1.2s ease-in-out infinite;
+}
+
+.feed-card-cover--loading .feed-card-brand {
+    visibility: hidden;
+}
+
+/* 光斑与暗角让封面更有层次。 */
+.feed-card-cover::before {
+    content: '';
+    position: absolute;
+    inset: -30%;
+    z-index: 2;
+    background:
+        radial-gradient(60% 60% at 20% 30%, rgba(255, 255, 255, 0.26), transparent 62%),
+        radial-gradient(52% 52% at 82% 72%, rgba(0, 0, 0, 0.16), transparent 66%);
+    mix-blend-mode: soft-light;
+    transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.feed-card:hover .feed-card-cover::before {
+    transform: scale(1.08) rotate(2deg);
+}
+
+/* 品牌站位封面：斜切条纹标志 + OOOInterface 字标 + 大字排名。
+   有配图时被图片完全盖住，只在缺图或加载失败时露出。 */
+.feed-card-brand {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 12px 14px;
+    pointer-events: none;
+}
+
+.feed-brand-lockup {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: #0c2018;
+}
+
+.feed-brand-mark {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2px;
+    transform: skewX(-24deg);
+}
+
+.feed-brand-mark i {
+    width: 5px;
+    height: 14px;
+    border-radius: 1.5px;
+    background: #0c2018;
+}
+
+.feed-brand-mark i:nth-child(2) {
+    height: 17px;
+}
+
+.feed-brand-mark i:nth-child(3) {
+    height: 20px;
+}
+
+.feed-brand-word {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+}
+
+.feed-brand-rank {
+    color: rgba(9, 27, 20, 0.16);
+    font-size: 64px;
+    font-weight: 800;
+    font-style: italic;
+    line-height: 0.72;
+    letter-spacing: -0.07em;
+    font-variant-numeric: tabular-nums;
+}
+
+.feed-card--featured .feed-brand-word {
+    font-size: 14px;
+}
+
+.feed-card--featured .feed-brand-rank {
+    font-size: 104px;
+}
+
+.feed-card-img {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.feed-card-img--failed {
+    display: none;
+}
+
+.feed-card:hover .feed-card-img {
+    transform: scale(1.05);
+}
+
+.feed-card-rank {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 30px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.32);
+    background: rgba(0, 0, 0, 0.26);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    font-variant-numeric: tabular-nums;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+.feed-card-label {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 3;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.92);
+    color: #101114;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    border: 1px solid rgba(255, 255, 255, 0.55);
+}
+
+.feed-card-watermark {
+    position: absolute;
+    left: 14px;
+    bottom: 12px;
+    z-index: 3;
+    color: rgba(255, 255, 255, 0.58);
+    font-size: 34px;
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.25));
+}
+
+.feed-card--featured .feed-card-watermark {
+    font-size: 46px;
+}
+
+.feed-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px 14px;
+    min-width: 0;
+}
+
+.feed-card-title {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.45;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+
+.feed-card--featured .feed-card-title {
+    font-size: 17px;
+    line-height: 1.4;
+}
+
+.feed-card-desc {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.5;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+
+.feed-card-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 2px;
+    min-width: 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+.feed-card-hot {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--feed-accent);
+    font-weight: 600;
+}
+
+.feed-card-hot .material-icons {
+    font-size: 14px;
+}
+
+.feed-card-source {
+    overflow: hidden;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(var(--feed-accent-rgb), 0.14);
+    color: var(--feed-accent);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.feed-card-time {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.feed-state {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 10px;
-    padding: 28px 44px;
-    border-radius: 20px;
-    color: rgba(255, 255, 255, 0.92);
-    background: rgba(18, 18, 20, 0.36);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.24);
-    backdrop-filter: blur(18px) saturate(1.2);
-    -webkit-backdrop-filter: blur(18px) saturate(1.2);
+    justify-content: center;
+    gap: 6px;
+    grid-column: 1 / -1;
+    padding: 56px 24px;
+    text-align: center;
 }
 
-.feed-dev-icon {
+.feed-state-icon {
     font-size: 34px;
+    color: var(--text-secondary);
+}
+
+.feed-state-title {
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.feed-state-desc {
+    max-width: 420px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.feed-retry {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 8px;
+    padding: 8px 20px;
+    border: none;
+    border-radius: 24px;
+    background: var(--surface-variant);
+    color: var(--text-color);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.feed-retry:hover {
+    background: rgba(var(--surface-color-rgb), 0.9);
+}
+
+.feed-retry .material-icons {
+    font-size: 16px;
+}
+
+.feed-card-skeleton {
+    pointer-events: none;
+}
+
+.feed-skeleton-cover {
+    display: block;
+    flex: none;
+    height: 118px;
+    background: var(--surface-variant);
+    animation: feed-skeleton-pulse 1.2s ease-in-out infinite;
+}
+
+.feed-card--featured .feed-skeleton-cover {
+    flex: 1;
+    height: auto;
+    min-height: 180px;
+}
+
+.feed-skeleton-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px;
+}
+
+.feed-skeleton-body span {
+    height: 10px;
+    border-radius: 6px;
+    background: var(--surface-variant);
+    animation: feed-skeleton-pulse 1.2s ease-in-out infinite;
+}
+
+.feed-skeleton-body span:first-child {
+    width: 85%;
+    height: 14px;
+}
+
+.feed-skeleton-body span:last-child {
+    width: 55%;
+}
+
+@keyframes feed-skeleton-pulse {
+    0%,
+    100% {
+        opacity: 0.45;
+    }
+
+    50% {
+        opacity: 1;
+    }
+}
+
+/* ---------- 增强显示适配 ---------- */
+
+body.enhanced-display .feed-shell::before {
+    background:
+        radial-gradient(120% 70% at 50% -10%, rgba(255, 255, 255, 0.24), transparent 55%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.08), transparent 22%);
+}
+
+body.enhanced-display .feed-card {
+    background: rgba(var(--surface-color-rgb), 0.24);
+    border-color: rgba(255, 255, 255, 0.14);
+}
+
+body.enhanced-display .feed-card-cover {
+    filter: saturate(1.12);
+}
+
+body.enhanced-display .feed-card-cover::before {
+    animation: feed-aurora 7s ease-in-out infinite alternate;
+}
+
+body.enhanced-display .feed-card:hover {
+    transform: perspective(1000px) rotateX(1.6deg) translateY(-8px) scale(1.012);
+    box-shadow: 0 0 0 1px rgba(var(--feed-accent-rgb), 0.45),
+        0 0 38px rgba(var(--feed-accent-rgb), 0.3);
+}
+
+body.enhanced-display .feed-card:hover .feed-card-img {
+    transform: scale(1.07);
+}
+
+@keyframes feed-aurora {
+    from {
+        transform: translate3d(-2%, -1%, 0) scale(1);
+    }
+
+    to {
+        transform: translate3d(2%, 1%, 0) scale(1.08) rotate(2deg);
+    }
+}
+
+@media (max-width: 860px) {
+    .feed-card--featured {
+        grid-column: span 1;
+        grid-row: span 1;
+    }
+
+    .feed-card--featured .feed-card-cover {
+        flex: none;
+        height: 168px;
+        min-height: 0;
+    }
+
+    .feed-card--featured .feed-brand-rank {
+        font-size: 76px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .feed-shell {
+        transition: none;
+        transform: none;
+    }
+
+    #feed-refresh.loading .material-icons,
+    .feed-card-cover--loading,
+    .feed-skeleton-cover,
+    .feed-skeleton-body span,
+    body.enhanced-display .feed-card-cover::before {
+        animation: none;
+    }
+
+    .feed-card,
+    .feed-card-cover::before,
+    .feed-card-img,
+    .feed-tab,
+    .feed-icon-btn,
+    .feed-retry,
+    .feed-pull-hint {
+        transition: none;
+    }
+
+    body.feed-mode .feed-list {
+        transform: none;
+        transition: none;
+    }
+}
+
+/* ---------- 信息流设置：引用源与账户 ---------- */
+
+.feed-setting-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.feed-setting-hint {
+    color: var(--text-secondary);
+    font-size: 11px;
+}
+
+.feed-source-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.feed-source-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: var(--surface-variant);
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.feed-source-chip:hover {
+    color: var(--text-color);
+}
+
+.feed-source-chip input {
+    display: none;
+}
+
+.feed-source-chip:has(input:checked) {
+    background: var(--scheme-accent);
+    color: #fff;
+}
+
+.feed-source-chip .material-icons {
+    font-size: 14px;
+}
+
+.feed-custom-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.feed-custom-empty {
+    color: var(--text-secondary);
+    font-size: 11px;
+}
+
+.feed-custom-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: var(--surface-variant);
+    font-size: 12px;
+}
+
+.feed-custom-item .material-icons {
+    color: var(--scheme-accent);
+    font-size: 16px;
+}
+
+.feed-custom-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.feed-custom-host {
+    max-width: 120px;
+    overflow: hidden;
+    color: var(--text-secondary);
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.feed-custom-remove {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.feed-custom-remove:hover {
+    background: rgba(230, 22, 45, 0.15);
+    color: #e6162d;
+}
+
+.feed-custom-remove .material-icons {
+    color: inherit;
+    font-size: 14px;
+}
+
+.feed-custom-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.feed-custom-input {
+    flex: 1 1 130px;
+    min-width: 0;
+    padding: 7px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--surface-color);
+    color: var(--text-color);
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+    transition: border-color 0.2s ease;
+}
+
+.feed-custom-input:focus {
+    border-color: var(--scheme-accent);
+}
+
+.feed-custom-add {
+    flex: none;
+    padding: 7px 14px;
+    border: none;
+    border-radius: 10px;
+    background: var(--scheme-accent);
+    color: #fff;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.feed-accounts {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.feed-account-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    background: var(--surface-variant);
+    font-size: 12px;
+}
+
+.feed-account-item .material-icons {
+    color: var(--scheme-accent);
+    font-size: 16px;
+}
+
+.feed-account-name {
+    flex: 1;
+}
+
+.feed-account-status {
+    color: var(--text-secondary);
+    font-size: 11px;
+}
+
+.feed-account-status.online {
+    color: #22c55e;
+}
+
+.feed-account-btn {
+    padding: 4px 12px;
+    border: none;
+    border-radius: 999px;
+    background: var(--surface-color);
+    color: var(--text-color);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.feed-account-btn:hover {
+    background: var(--scheme-accent);
+    color: #fff;
+}
+
+body.dynamic-blur .feed-source-chip,
+body.dynamic-blur .feed-custom-item,
+body.dynamic-blur .feed-account-item {
+    background: rgba(var(--surface-color-rgb), 0.35);
+}
+
+body.dynamic-blur .feed-source-chip:has(input:checked) {
+    background: var(--scheme-accent);
+}
+
+body.dynamic-blur .feed-custom-input,
+body.dynamic-blur .feed-account-btn {
+    background: rgba(var(--surface-color-rgb), 0.35);
+    border-color: rgba(255, 255, 255, 0.24);
+}
+
+/* ---------- 信息流设置：右侧管理页（复用设置页行样式） ---------- */
+
+.feed-settings-panel {
+    gap: 0;
+}
+
+.feed-settings-title {
+    padding: 0 4px;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+
+.feed-settings-subtitle {
+    padding: 2px 4px 4px;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+.feed-settings-section-label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 18px 4px 6px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.feed-settings-section-hint {
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 400;
+}
+
+.feed-source-options {
+    flex: none;
+    overflow: visible;
+    padding: 0;
+    gap: 0;
+}
+
+.feed-option-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.feed-option-check {
+    flex: none;
+    font-size: 18px;
     opacity: 0.9;
 }
 
-.feed-dev-title {
-    font-size: 1.05rem;
-    font-weight: 600;
-    letter-spacing: 0.06em;
+.feed-custom-sources-panel,
+.feed-accounts-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
 }
 
-.feed-dev-desc {
-    font-size: 0.9rem;
-    opacity: 0.78;
-    letter-spacing: 0.04em;
+.feed-settings-panel .feed-custom-item,
+.feed-settings-panel .feed-account-item {
+    padding: 12px 16px;
+    border-radius: 16px;
+    margin-bottom: 4px;
+    background: transparent;
+    font-size: 13px;
+}
+
+.feed-settings-panel .feed-custom-item:hover,
+.feed-settings-panel .feed-account-item:hover {
+    background: var(--surface-variant);
+}
+
+.feed-custom-host {
+    max-width: 120px;
+    overflow: hidden;
+    color: var(--text-secondary);
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.feed-custom-remove {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.feed-custom-remove:hover {
+    background: rgba(230, 22, 45, 0.14);
+    color: #e6162d;
+}
+
+.feed-custom-remove .material-icons {
+    font-size: 15px;
+}
+
+.feed-account-status {
+    flex: none;
+    color: var(--text-secondary);
+    font-size: 11px;
+}
+
+.feed-account-status.online {
+    color: #22c55e;
+}
+
+.feed-account-btn {
+    flex: none;
+    padding: 4px 12px;
+    border: none;
+    border-radius: 999px;
+    background: var(--surface-variant);
+    color: var(--text-color);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.feed-account-btn:hover {
+    background: var(--scheme-accent);
+    color: #fff;
+}
+
+/* ---------- 信息流设置：右侧面板 ---------- */
+
+/* 与侧边栏配置页一致的两层结构，让 .settings-menu-container 正常撑满并滚动。 */
+.feed-settings-view {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+/* 引用源列表：外层就是标准 setting-group，开关与设置页其他行一致。
+   列表自身滚动，底部留出空间给悬浮的加号按钮。 */
+.feed-source-list {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: 52px;
+}
+
+.feed-source-item .quick-link-drag-handle {
+    flex: none;
+    margin: 0 4px 0 0;
+    font-size: 18px;
+    color: var(--text-secondary);
+    opacity: 0.6;
+    cursor: grab;
+    touch-action: none;
+}
+
+.feed-source-item .quick-link-drag-handle:hover {
+    opacity: 1;
+}
+
+.feed-source-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.feed-source-item .switch {
+    flex: none;
+}
+
+.feed-custom-remove {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.feed-custom-remove:hover {
+    background: rgba(var(--surface-color-rgb), 0.9);
+    color: #e5484d;
+}
+
+.feed-custom-remove .material-icons {
+    font-size: 18px;
+}
+
+#feed-subsettings {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+/* 添加引用：按钮跟在输入框下方正常排版，不再贴面板底部压住输入框。 */
+.feed-add-view .settings-menu-button-container {
+    position: static;
+    margin-top: 12px;
+    padding: 0;
+}
+
+.feed-login-arrow {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.feed-login-arrow:hover {
+    background: var(--surface-color);
+    color: var(--text-color);
+}
+
+.feed-login-arrow.online {
+    color: #22c55e;
+}
+
+.feed-login-arrow .material-icons {
+    font-size: 18px;
 }

@@ -279,6 +279,21 @@ export const SettingsMixin = {
         if (savedSettings.showStatusBarSeconds !== undefined) result.showStatusBarSeconds = savedSettings.showStatusBarSeconds;
         if (savedSettings.timeWallEnabled !== undefined) result.timeWallEnabled = savedSettings.timeWallEnabled;
         if (savedSettings.feedEnabled !== undefined) result.feedEnabled = savedSettings.feedEnabled;
+        if (savedSettings.feedEnabledSources && typeof savedSettings.feedEnabledSources === 'object') {
+            result.feedEnabledSources = savedSettings.feedEnabledSources;
+        }
+        if (savedSettings.feedCustomSources && Array.isArray(savedSettings.feedCustomSources)) {
+            result.feedCustomSources = savedSettings.feedCustomSources
+                .filter(item => item && typeof item.url === 'string' && item.url)
+                .slice(0, 20);
+        }
+        if (savedSettings.feedPersonalized !== undefined) result.feedPersonalized = savedSettings.feedPersonalized;
+        if (savedSettings.feedInterest && Array.isArray(savedSettings.feedInterest)) {
+            result.feedInterest = savedSettings.feedInterest.slice(0, 40);
+        }
+        if (savedSettings.feedInterestSources && typeof savedSettings.feedInterestSources === 'object') {
+            result.feedInterestSources = savedSettings.feedInterestSources;
+        }
         if (savedSettings.onlineRollingUpdate !== undefined) result.onlineRollingUpdate = savedSettings.onlineRollingUpdate;
         if (savedSettings.hideNotifications !== undefined) result.hideNotifications = savedSettings.hideNotifications;
         if (savedSettings.shortcutsEnabled !== undefined) result.shortcutsEnabled = savedSettings.shortcutsEnabled;

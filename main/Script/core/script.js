@@ -126,6 +126,8 @@ export class OOOInterface {
 
         this.initWidgetPanel();
 
+        this.initFeed();
+
         // 先加载主题列表（含用户导入的自定义主题），再应用外观设置，
         // 确保页面刷新后主题在首屏渲染前即恢复，避免出现默认外观闪动。
         await this.loadThemes();
@@ -503,7 +505,11 @@ export class OOOInterface {
         });
         document.getElementById('back-right-panel').addEventListener('click', () => {
             const rpu = document.getElementById('right-panel-upper');
-            if (rpu && rpu.dataset.subView === 'customize-items') {
+            if (rpu && rpu.dataset.subView === 'feed-custom-add') {
+                this.closeFeedCustomAddView();
+            } else if (rpu && rpu.dataset.subView === 'feed-account') {
+                this.panelTransition(rpu, 'pop', () => this.showFeedSettingsInRightPanel(true));
+            } else if (rpu && rpu.dataset.subView === 'customize-items') {
                 this.backToContextMenuStyleView(rpu);
             } else if (rpu && (rpu.dataset.subView === 'quick-link-add' || rpu.dataset.subView === 'quick-link-edit')) {
                 const container = rpu.querySelector('.settings-menu-container');
@@ -543,6 +549,10 @@ export class OOOInterface {
                             if (container && container._qlinput) {
                                 this.hideQuickLinksAddInterface(container, container._qlinput, container._qllist, container._qlbtn);
                             }
+                        } else if (rpu && rpu.dataset.subView === 'feed-custom-add') {
+                            this.closeFeedCustomAddView();
+                        } else if (rpu && rpu.dataset.subView === 'feed-account') {
+                            this.panelTransition(rpu, 'pop', () => this.showFeedSettingsInRightPanel(true));
                         } else if (rpu && (rpu.dataset.subView === 'widget-config' || rpu.dataset.subView === 'widget-type-picker')) {
                             // 小组件编辑/添加表单：ESC 返回列表（带滑出动画）。
                             const listContainer = rpu.querySelector('.widget-panel-list-container');
@@ -940,14 +950,6 @@ export class OOOInterface {
             this.showNotification(e.target.checked ? '时间墙：开启' : '时间墙：关闭');
         });
 
-        // 信息流子开关：关闭后上滑只停在时间墙，不进入信息流占位页。
-        document.getElementById('feed-toggle').addEventListener('change', (e) => {
-            this.settings.feedEnabled = e.target.checked;
-            this.applyTimeWallSettings();
-            this.saveSettings();
-            this.showNotification(e.target.checked ? '信息流：开启' : '信息流：关闭');
-        });
-
         // 暗色压暗壁纸开关：控制暗色模式下壁纸蒙版（主页面与侧边栏面板共用设置键）。
         document.getElementById('wallpaper-dim-toggle').addEventListener('change', (e) => {
             this.settings.wallpaperDarkDim = e.target.checked;
@@ -1279,7 +1281,8 @@ export class OOOInterface {
             if (e.target.closest('.modal') ||
                 e.target.closest('.search-section') ||
                 e.target.closest('.engine-buttons') ||
-                e.target.closest('.quick-access-links')) return;
+                e.target.closest('.quick-access-links') ||
+                e.target.closest('#feed-view')) return;
             touchStartY = e.touches[0].pageY;
             touchActive = true;
         }, { passive: true });

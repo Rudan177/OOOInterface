@@ -75,6 +75,7 @@
     "storage",
     "unlimitedStorage",
     "bookmarks",
+    "cookies",
     "geolocation",
     "identity",
     "sidePanel",

@@ -28,6 +28,7 @@ import { ResetMixin } from './mixins/ResetMixin.js';
 import { AssetsMixin } from './mixins/AssetsMixin.js';
 import { WallpaperMixin } from './mixins/WallpaperMixin.js';
 import { TimeWallMixin } from './mixins/TimeWallMixin.js';
+import { FeedMixin } from './mixins/FeedMixin.js';
 import { QuickLinksMixin } from './mixins/QuickLinksMixin.js';
 import { SearchMixin } from './mixins/SearchMixin.js';
 import { TranslateMixin } from './mixins/TranslateMixin.js';
@@ -55,6 +56,7 @@ const MIXINS = [
     AssetsMixin,
     WallpaperMixin,
     TimeWallMixin,
+    FeedMixin,
     QuickLinksMixin,
     SearchMixin,
     TranslateMixin,
