@@ -84,3 +84,4 @@
 | 20261204 | 原恒星 | WOVOP / 薛钦 / 洛天依 | 208s | 1 | Contribute |
 | 20261205 | 尘间星旅 Star Odyssey | 鈴木愛理 / HOYO-MiX | 195s | 1 | Contribute |
 | 20261206 | 耀斑 | HOYO-MiX / YMIR | 214s | 1 | Official |
+| 20261207 | 居谷地，见繁星 | HOYO-MiX | 174s | 1 | Contribute |
