@@ -1,8 +1,8 @@
-const VERSION = "5.3:35-BS261.29";
+const VERSION = "5.3:35-BS262";
 const PACKAGE_ID = "0xB9c4E5DCAC4201bf";
-const PACKAGE_FLAG = "Release";
+const PACKAGE_FLAG = "Beta";
 const PRODUCT_NAME = "OOOInterface 35";
-const RELEASE_DATE = "2026年11月22日";
+const RELEASE_DATE = "2026年12月6日";
 const LICENSE_ID = "ABCD-26W08A";
 const COPYRIGHT = "© 2026 ByRUDAN 保留所有权利";
 

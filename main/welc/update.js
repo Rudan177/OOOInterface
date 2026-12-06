@@ -13,15 +13,10 @@ var WELC_CONTENT = {
     // 更新日志章节
     changelog: [
         {
-            header: '重要提醒',
-            items: [
-                'OOOInterface 部分新增功能可能涉及manifest.json文件修改，若遇到异常，请尝试手动重载插件'
-            ]
-        },
-        {
             header: '新增功能',
             items: [
-                '新增全新时间墙功能'
+                '新增全新时间墙功能',
+                '增强高级视觉效果'
             ]
         },
         {

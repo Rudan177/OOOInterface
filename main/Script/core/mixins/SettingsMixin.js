@@ -515,6 +515,8 @@ export const SettingsMixin = {
         // 清除上一次的来源标记类。
         modal.classList.remove('badge-source');
         modal.classList.remove('context-source');
+        modal.classList.remove('show');
+        modal.classList.remove('hiding');
 
         // 如果开启了高级视效，给 modal 添加 blur-effect 类。
         if (this.settings.dynamicBlur) {
@@ -558,7 +560,7 @@ export const SettingsMixin = {
             // 使用 requestAnimationFrame 确保动画在下一帧触发，更加流畅。
             requestAnimationFrame(() => {
                 // 从铭牌打开：在渲染前计算铭牌相对弹窗的实际位置。
-                if (source === 'badge') {
+                if (source === 'badge' && !(this.settings.dynamicBlur && this.settings.enhancedDisplay)) {
                     this.calculateBadgeOrigin(modal);
                 }
                 requestAnimationFrame(() => {
@@ -815,6 +817,7 @@ export const SettingsMixin = {
         // 侧边栏子视图的数据交换随设置关闭而恢复。
         this.exitSidePanelScope();
         const modal = document.getElementById('settings-modal');
+        if (!modal || (!modal.classList.contains('show') && !modal.classList.contains('hiding'))) return;
         const modalContent = modal.querySelector('.modal-content');
 
         // 关闭前读取设置页的增强显示复选框，同步到 this.settings。
@@ -843,6 +846,7 @@ export const SettingsMixin = {
                 modal.classList.remove('hiding');
                 modal.classList.remove('blur-effect');
                 modal.classList.remove('badge-source');
+                modal.classList.remove('context-source');
 
                 // 恢复主页面滚动。
                 document.body.style.overflow = '';
@@ -866,12 +870,13 @@ export const SettingsMixin = {
                 this.updateContextMenuIcons();
 
                 this.refreshFocusSearchState();
-            }, 400); // 等待动画完成，与 CSS 过渡时间匹配
+            }, 320); // 等待动画完成，与增强显示缩短后的关闭过渡匹配
         } else {
             // 直接执行后续操作，无动画。
             // 移除 hiding 类。
             modal.classList.remove('hiding');
             modal.classList.remove('badge-source');
+            modal.classList.remove('context-source');
 
             // 恢复主页面滚动。
             document.body.style.overflow = '';
@@ -1152,6 +1157,7 @@ export const SettingsMixin = {
         } else {
             document.body.classList.remove('enhanced-display');
         }
+        safe('syncPointerEdgeLight', this.syncPointerEdgeLight);
 
         if (this.settings.wallpaperScale) {
             document.body.classList.add('wallpaper-scale');

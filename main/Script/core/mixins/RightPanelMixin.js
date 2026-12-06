@@ -2436,7 +2436,7 @@ updateSettingsButtonsPosition () {
     var mobileContainer = document.getElementById('mobile-buttons-container');
     var rightPanelContent = document.querySelector('.right-panel-content');
     if (!mobileContainer || !rightPanelContent) return;
-    if (window.innerWidth < 600) {
+    if (window.innerWidth < 700) {
         if (buttons.parentElement !== mobileContainer) {
             mobileContainer.appendChild(buttons);
         }

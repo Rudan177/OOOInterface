@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：846237705f27ea20    模块数：49
+// 源码指纹：df06cef5cf15eb8d    模块数：49
 // 入口：main/Script/core/main.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -5081,9 +5081,29 @@ renderContextMenuCustomizeView (rightPanelUpper) {
 
 // ---------- main/Script/core/mixins/VisualEffectsMixin.js ----------
 /**
- * 高级视觉效果：粒子与光晕的创建、启动和停止，按配色配置着色。
+ * 高级视觉效果：粒子、环境光晕与鼠标跟随边缘光的创建、启动和停止，按配色配置着色。
  * 由 main.js 通过 Object.assign 挂载到 OOOInterface.prototype。
  */
+
+const POINTER_EDGE_SELECTOR = [
+    '.search-container',
+    '.engine-btn',
+    '.quick-access-btn',
+    '.quick-access-sidebar-link',
+    '.quick-access-sidebar-add-btn',
+    '.quick-link-edit-save-btn',
+    '.quick-link-edit-cancel-btn',
+    '.search-command-item',
+    '.search-history-item',
+    '.widget-card',
+    '.select-selected',
+    '.apply-btn',
+    '.reset-btn',
+    '.close-btn',
+    '.header-action-btn',
+    '.settings-plus-btn',
+    'button:not(.ooo-badge):not(.ocp-player-cover):not(.ocp-play-btn)'
+].join(',');
 
 const VisualEffectsMixin = {
     syncSimpleVisualMode() {
@@ -5111,6 +5131,7 @@ const VisualEffectsMixin = {
         this.glowOrbs = [];
         this.particleInterval = null;
         this.isAdvancedEffectsActive = false;
+        this.initPointerEdgeLight();
 
         // 动态模糊开启时立即预启动动画，等待 DOM 就绪后再启动。
         if (this.settings.dynamicBlur) {
@@ -5118,6 +5139,127 @@ const VisualEffectsMixin = {
                 this.startAdvancedVisualEffects();
             });
         }
+    },
+    initPointerEdgeLight() {
+        if (this._pointerEdgeLightBound) return;
+        this._pointerEdgeLightBound = true;
+
+        let frame = null;
+        let pending = null;
+        let currentTarget = null;
+
+        const effectsEnabled = () => !!(this.settings.dynamicBlur && this.settings.enhancedDisplay);
+
+        const clearTarget = () => {
+            if (!currentTarget) return;
+            currentTarget.classList.remove('pointer-edge-light');
+            currentTarget.classList.remove('pointer-edge-neutral');
+            currentTarget.classList.remove('pointer-edge-accent');
+            if (currentTarget.dataset.pointerEdgePositionChanged === 'true') {
+                currentTarget.style.position = currentTarget.dataset.pointerEdgePreviousPosition || '';
+            }
+            delete currentTarget.dataset.pointerEdgePositionChanged;
+            delete currentTarget.dataset.pointerEdgePreviousPosition;
+            currentTarget = null;
+        };
+
+        const hasChromaticVisual = (element) => {
+            const style = getComputedStyle(element);
+            const hasChromaticColor = (value) => {
+                const color = value.match(/[\d.]+/g);
+                if (!color || color.length < 3) return false;
+                const values = color.slice(0, 3).map(Number);
+                return Math.max(...values) - Math.min(...values) >= 18;
+            };
+            return hasChromaticColor(style.backgroundColor)
+                || hasChromaticColor(style.borderTopColor)
+                || style.backgroundImage.includes('gradient');
+        };
+
+        const flush = () => {
+            frame = null;
+            if (!effectsEnabled()) {
+                clearTarget();
+                return;
+            }
+            if (!pending) return;
+
+            const { target, clientX, clientY } = pending;
+            if (!target || !target.isConnected) {
+                clearTarget();
+                return;
+            }
+
+            const rect = target.getBoundingClientRect();
+            if (!(rect.width > 0 && rect.height > 0)) {
+                clearTarget();
+                return;
+            }
+
+            if (currentTarget !== target) {
+                clearTarget();
+                currentTarget = target;
+                const computedPosition = getComputedStyle(target).position;
+                if (computedPosition === 'static') {
+                    target.dataset.pointerEdgePositionChanged = 'true';
+                    target.dataset.pointerEdgePreviousPosition = target.style.position || '';
+                    target.style.position = 'relative';
+                }
+                target.classList.add('pointer-edge-light');
+                const themeColored = hasChromaticVisual(target);
+                target.classList.toggle('pointer-edge-neutral', !themeColored);
+                target.classList.toggle('pointer-edge-accent', themeColored);
+            }
+
+            const x = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+            const y = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100));
+            target.style.setProperty('--pointer-edge-x', x.toFixed(2) + '%');
+            target.style.setProperty('--pointer-edge-y', y.toFixed(2) + '%');
+        };
+
+        const handlePointerMove = (event) => {
+            if (event.pointerType === 'touch') return;
+            if (!effectsEnabled()) {
+                pending = null;
+                clearTarget();
+                return;
+            }
+
+            const source = event.target instanceof Element ? event.target : null;
+            const target = source && source.closest(POINTER_EDGE_SELECTOR);
+            const disabled = target && (target.matches(':disabled') || target.getAttribute('aria-disabled') === 'true');
+            pending = {
+                target: disabled ? null : target,
+                clientX: event.clientX,
+                clientY: event.clientY
+            };
+            if (!frame) frame = requestAnimationFrame(flush);
+        };
+
+        const clearPointerLight = () => {
+            pending = null;
+            if (frame) {
+                cancelAnimationFrame(frame);
+                frame = null;
+            }
+            clearTarget();
+        };
+
+        document.addEventListener('pointermove', handlePointerMove, { passive: true });
+        document.addEventListener('pointerout', (event) => {
+            if (!event.relatedTarget) clearPointerLight();
+        });
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) clearPointerLight();
+        });
+        window.addEventListener('blur', clearPointerLight);
+
+        this._pointerEdgeSync = () => {
+            if (!effectsEnabled()) clearPointerLight();
+        };
+    },
+    syncPointerEdgeLight() {
+        if (this._pointerEdgeSync) this._pointerEdgeSync();
     },
     startAdvancedVisualEffects() {
         if (this.isAdvancedEffectsActive) return;
@@ -5248,12 +5390,23 @@ const CustomSelectMixin = {
             const selectItems = select.querySelectorAll('.select-item');
             const hiddenSelect = select.querySelector('select');
 
+            // 自定义下拉的可见触发区不是原生控件，需要自行进入 Tab 顺序并支持键盘打开。
+            selected.tabIndex = 0;
+            selected.setAttribute('role', 'button');
+            selected.setAttribute('aria-haspopup', 'dialog');
+
             // 点击选中区域显示或隐藏选项。
             selected.addEventListener('click', (e) => {
                 e.stopPropagation();
                 e.preventDefault();
 
                 this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
+            });
+
+            selected.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                selected.click();
             });
 
             // 点击选项更新选中值。
@@ -5518,9 +5671,9 @@ const ThemeMixin = {
         };
 
         // 「不使用主题」选项：允许用户主动关闭主题功能。
-        addItem('', '自定义主题（不使用主题）', () => {
+        addItem('', '手动配置（不使用主题）', () => {
             this.deactivateTheme();
-            if (selectedDisplay) selectedDisplay.textContent = '自定义主题';
+            if (selectedDisplay) selectedDisplay.textContent = '手动配置';
             hiddenSelect.value = '';
             this.applySettings();
         });
@@ -5548,9 +5701,9 @@ const ThemeMixin = {
             itemsContainer.querySelector('.select-item[data-value=""]')?.classList.add('selected');
         }
 
-        // 更新顶部显示：无主题或被手动定制时显示「自定义主题」。
+        // 更新顶部显示：无主题或被手动定制时显示「手动配置」，避免与已导入的自定义主题混淆。
         if (selectedDisplay) {
-            selectedDisplay.textContent = (themeActive && !this.isThemeCustomized()) ? this.themes[this.settings.theme].info.name : '自定义主题';
+            selectedDisplay.textContent = (themeActive && !this.isThemeCustomized()) ? this.themes[this.settings.theme].info.name : '手动配置';
         }
     },
     handleThemeUpload(file) {
@@ -15521,6 +15674,8 @@ const SettingsMixin = {
         // 清除上一次的来源标记类。
         modal.classList.remove('badge-source');
         modal.classList.remove('context-source');
+        modal.classList.remove('show');
+        modal.classList.remove('hiding');
 
         // 如果开启了高级视效，给 modal 添加 blur-effect 类。
         if (this.settings.dynamicBlur) {
@@ -15564,7 +15719,7 @@ const SettingsMixin = {
             // 使用 requestAnimationFrame 确保动画在下一帧触发，更加流畅。
             requestAnimationFrame(() => {
                 // 从铭牌打开：在渲染前计算铭牌相对弹窗的实际位置。
-                if (source === 'badge') {
+                if (source === 'badge' && !(this.settings.dynamicBlur && this.settings.enhancedDisplay)) {
                     this.calculateBadgeOrigin(modal);
                 }
                 requestAnimationFrame(() => {
@@ -15821,6 +15976,7 @@ const SettingsMixin = {
         // 侧边栏子视图的数据交换随设置关闭而恢复。
         this.exitSidePanelScope();
         const modal = document.getElementById('settings-modal');
+        if (!modal || (!modal.classList.contains('show') && !modal.classList.contains('hiding'))) return;
         const modalContent = modal.querySelector('.modal-content');
 
         // 关闭前读取设置页的增强显示复选框，同步到 this.settings。
@@ -15849,6 +16005,7 @@ const SettingsMixin = {
                 modal.classList.remove('hiding');
                 modal.classList.remove('blur-effect');
                 modal.classList.remove('badge-source');
+                modal.classList.remove('context-source');
 
                 // 恢复主页面滚动。
                 document.body.style.overflow = '';
@@ -15872,12 +16029,13 @@ const SettingsMixin = {
                 this.updateContextMenuIcons();
 
                 this.refreshFocusSearchState();
-            }, 400); // 等待动画完成，与 CSS 过渡时间匹配
+            }, 320); // 等待动画完成，与增强显示缩短后的关闭过渡匹配
         } else {
             // 直接执行后续操作，无动画。
             // 移除 hiding 类。
             modal.classList.remove('hiding');
             modal.classList.remove('badge-source');
+            modal.classList.remove('context-source');
 
             // 恢复主页面滚动。
             document.body.style.overflow = '';
@@ -16158,6 +16316,7 @@ const SettingsMixin = {
         } else {
             document.body.classList.remove('enhanced-display');
         }
+        safe('syncPointerEdgeLight', this.syncPointerEdgeLight);
 
         if (this.settings.wallpaperScale) {
             document.body.classList.add('wallpaper-scale');
@@ -19049,7 +19208,7 @@ updateSettingsButtonsPosition () {
     var mobileContainer = document.getElementById('mobile-buttons-container');
     var rightPanelContent = document.querySelector('.right-panel-content');
     if (!mobileContainer || !rightPanelContent) return;
-    if (window.innerWidth < 600) {
+    if (window.innerWidth < 700) {
         if (buttons.parentElement !== mobileContainer) {
             mobileContainer.appendChild(buttons);
         }

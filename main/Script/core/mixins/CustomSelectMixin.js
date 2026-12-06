@@ -14,12 +14,23 @@ export const CustomSelectMixin = {
             const selectItems = select.querySelectorAll('.select-item');
             const hiddenSelect = select.querySelector('select');
 
+            // 自定义下拉的可见触发区不是原生控件，需要自行进入 Tab 顺序并支持键盘打开。
+            selected.tabIndex = 0;
+            selected.setAttribute('role', 'button');
+            selected.setAttribute('aria-haspopup', 'dialog');
+
             // 点击选中区域显示或隐藏选项。
             selected.addEventListener('click', (e) => {
                 e.stopPropagation();
                 e.preventDefault();
 
                 this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
+            });
+
+            selected.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                selected.click();
             });
 
             // 点击选项更新选中值。

@@ -37,3 +37,5 @@ Open-in-trae.sh
 
 .zcodeignore
 .claude
+.trae-html-share-packages/
+.screenshots/

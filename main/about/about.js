@@ -36,6 +36,118 @@
     }
 })();
 
+(function initEnhancedPointerLight() {
+    const selector = [
+        '.section-card',
+        '.version-card',
+        '.float-btn',
+        '.version-badge',
+        '.trademark-name',
+        '.history-expand-btn',
+        '.update-dialog-close',
+        '.update-dialog button'
+    ].join(',');
+
+    let frame = null;
+    let pending = null;
+    let currentTarget = null;
+
+    const effectsEnabled = () => document.body.classList.contains('dynamic-blur')
+        && document.body.classList.contains('enhanced-display');
+
+    const clearTarget = () => {
+        if (!currentTarget) return;
+        currentTarget.classList.remove('pointer-edge-light');
+        currentTarget.classList.remove('pointer-edge-neutral');
+        currentTarget.classList.remove('pointer-edge-accent');
+        if (currentTarget.dataset.pointerEdgePositionChanged === 'true') {
+            currentTarget.style.position = currentTarget.dataset.pointerEdgePreviousPosition || '';
+        }
+        delete currentTarget.dataset.pointerEdgePositionChanged;
+        delete currentTarget.dataset.pointerEdgePreviousPosition;
+        currentTarget = null;
+    };
+
+    const hasChromaticVisual = (element) => {
+        const style = getComputedStyle(element);
+        const hasChromaticColor = (value) => {
+            const color = value.match(/[\d.]+/g);
+            if (!color || color.length < 3) return false;
+            const values = color.slice(0, 3).map(Number);
+            return Math.max(...values) - Math.min(...values) >= 18;
+        };
+        return hasChromaticColor(style.backgroundColor)
+            || hasChromaticColor(style.borderTopColor)
+            || style.backgroundImage.includes('gradient');
+    };
+
+    const flush = () => {
+        frame = null;
+        if (!effectsEnabled() || !pending) return;
+
+        const { target, clientX, clientY } = pending;
+        if (!target || !target.isConnected) {
+            clearTarget();
+            return;
+        }
+
+        const rect = target.getBoundingClientRect();
+        if (!(rect.width > 0 && rect.height > 0)) {
+            clearTarget();
+            return;
+        }
+
+        if (currentTarget !== target) {
+            clearTarget();
+            currentTarget = target;
+            if (getComputedStyle(target).position === 'static') {
+                target.dataset.pointerEdgePositionChanged = 'true';
+                target.dataset.pointerEdgePreviousPosition = target.style.position || '';
+                target.style.position = 'relative';
+            }
+            target.classList.add('pointer-edge-light');
+            const themeColored = hasChromaticVisual(target);
+            target.classList.toggle('pointer-edge-neutral', !themeColored);
+            target.classList.toggle('pointer-edge-accent', themeColored);
+        }
+
+        const x = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+        const y = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100));
+        target.style.setProperty('--pointer-edge-x', x.toFixed(2) + '%');
+        target.style.setProperty('--pointer-edge-y', y.toFixed(2) + '%');
+    };
+
+    const clearPointerLight = () => {
+        pending = null;
+        if (frame) {
+            cancelAnimationFrame(frame);
+            frame = null;
+        }
+        clearTarget();
+    };
+
+    document.addEventListener('pointermove', function (event) {
+        if (event.pointerType === 'touch' || !effectsEnabled()) {
+            clearPointerLight();
+            return;
+        }
+        const source = event.target instanceof Element ? event.target : null;
+        const target = source && source.closest(selector);
+        const disabled = target && (target.matches(':disabled') || target.getAttribute('aria-disabled') === 'true');
+        pending = {
+            target: disabled ? null : target,
+            clientX: event.clientX,
+            clientY: event.clientY
+        };
+        if (!frame) frame = requestAnimationFrame(flush);
+    }, { passive: true });
+
+    document.addEventListener('pointerout', function (event) {
+        if (!event.relatedTarget) clearPointerLight();
+    });
+    window.addEventListener('blur', clearPointerLight);
+})();
+
 const floatBtn = document.querySelector('.float-btn');
 const iconLock = document.querySelector('.icon-lock');
 
@@ -318,11 +430,19 @@ function renderVersions(versions) {
     container.style.gap = '12px';
     container.innerHTML = '';
 
+    // 历史版本默认只展开最近 10 个，避免页面形成过长的纵向列表。
+    const INITIAL_VISIBLE_VERSIONS = 10;
+    const hiddenCards = [];
+
     // 远程 JSON 内容一律用 textContent 写入，避免 innerHTML 拼接导致 XSS。
     versions.forEach((version, index) => {
         const card = document.createElement('div');
         card.className = 'version-card';
-        card.style.setProperty('--i', index);
+        card.style.setProperty('--i', Math.min(index, INITIAL_VISIBLE_VERSIONS));
+        if (index >= INITIAL_VISIBLE_VERSIONS) {
+            card.classList.add('hidden');
+            hiddenCards.push(card);
+        }
 
         const titleDiv = document.createElement('div');
         titleDiv.className = 'version-card-title';
@@ -362,6 +482,24 @@ function renderVersions(versions) {
         card.appendChild(contentDiv);
         container.appendChild(card);
     });
+
+    if (hiddenCards.length > 0) {
+        const expandBtn = document.createElement('button');
+        expandBtn.type = 'button';
+        expandBtn.className = 'history-expand-btn';
+        expandBtn.textContent = '展开剩余 ' + hiddenCards.length + ' 个历史版本';
+        expandBtn.addEventListener('click', () => {
+            hiddenCards.forEach(card => {
+                card.classList.remove('hidden');
+                // 展开时不重播带长延迟的入场动画，避免卡片要等数秒才出现。
+                card.style.animation = 'none';
+                card.style.opacity = '1';
+                card.style.transform = 'none';
+            });
+            expandBtn.remove();
+        });
+        container.appendChild(expandBtn);
+    }
 }
 
 document.addEventListener('DOMContentLoaded', function () {

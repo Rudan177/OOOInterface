@@ -160,9 +160,9 @@ export const ThemeMixin = {
         };
 
         // 「不使用主题」选项：允许用户主动关闭主题功能。
-        addItem('', '自定义主题（不使用主题）', () => {
+        addItem('', '手动配置（不使用主题）', () => {
             this.deactivateTheme();
-            if (selectedDisplay) selectedDisplay.textContent = '自定义主题';
+            if (selectedDisplay) selectedDisplay.textContent = '手动配置';
             hiddenSelect.value = '';
             this.applySettings();
         });
@@ -190,9 +190,9 @@ export const ThemeMixin = {
             itemsContainer.querySelector('.select-item[data-value=""]')?.classList.add('selected');
         }
 
-        // 更新顶部显示：无主题或被手动定制时显示「自定义主题」。
+        // 更新顶部显示：无主题或被手动定制时显示「手动配置」，避免与已导入的自定义主题混淆。
         if (selectedDisplay) {
-            selectedDisplay.textContent = (themeActive && !this.isThemeCustomized()) ? this.themes[this.settings.theme].info.name : '自定义主题';
+            selectedDisplay.textContent = (themeActive && !this.isThemeCustomized()) ? this.themes[this.settings.theme].info.name : '手动配置';
         }
     },
     handleThemeUpload(file) {

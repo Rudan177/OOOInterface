@@ -78,7 +78,7 @@ textarea,
     --surface-color-rgb: 248, 249, 250;
     --surface-variant: #e2e8f0;
     --text-color: #3c4043;
-    --text-secondary: #70757a;
+    --text-secondary: #5f6368;
     --border-color: #dfe1e5;
     --shadow: 0 1px 6px rgba(32, 33, 36, 0.28);
     --border-radius: 28px;
@@ -1762,6 +1762,129 @@ body.scrolled.dynamic-blur .ooo-badge {
     opacity: 0;
     backdrop-filter: blur(0px);
     -webkit-backdrop-filter: blur(0px);
+}
+
+/* 增强显示下的来源动画：所有入口共用同一套状态机，只通过变量改变方向和距离。 */
+body.enhanced-display .modal.blur-effect:is(.badge-source, .context-source) .modal-content {
+    position: relative;
+    transform-origin: var(--enhanced-modal-origin-x, 50%) var(--enhanced-modal-origin-y, 50%);
+    transform: perspective(850px)
+        translate3d(0, var(--enhanced-modal-y, 0), var(--enhanced-modal-z, 0))
+        rotateX(var(--enhanced-modal-rotate, 0deg))
+        scale(var(--enhanced-modal-scale, 1));
+    opacity: 0;
+    transform-style: preserve-3d;
+    transition: transform 0.36s cubic-bezier(0.22, 0.75, 0.25, 1),
+        opacity 0.18s ease-out,
+        backdrop-filter 0.4s ease;
+    will-change: transform;
+}
+
+/* 底部铭牌：固定从正下方发出，不再依赖临时计算的 origin。 */
+body.enhanced-display .modal.blur-effect.badge-source .modal-content {
+    --enhanced-modal-origin-x: 50%;
+    --enhanced-modal-origin-y: 100%;
+    --enhanced-modal-y: 118px;
+    --enhanced-modal-z: -190px;
+    --enhanced-modal-rotate: -32deg;
+    --enhanced-modal-scale: 0.28;
+    --enhanced-modal-close-y: 104px;
+    --enhanced-modal-close-z: -175px;
+    --enhanced-modal-close-rotate: -32deg;
+    --enhanced-modal-close-scale: 0.3;
+}
+
+/* 右键菜单与快捷键：固定从正上方落下，速度与底部入口完全一致。 */
+body.enhanced-display .modal.blur-effect.context-source .modal-content {
+    --enhanced-modal-origin-x: 50%;
+    --enhanced-modal-origin-y: 0%;
+    --enhanced-modal-y: -118px;
+    --enhanced-modal-z: -190px;
+    --enhanced-modal-rotate: 18deg;
+    --enhanced-modal-scale: 0.3;
+    --enhanced-modal-close-y: -102px;
+    --enhanced-modal-close-z: -170px;
+    --enhanced-modal-close-rotate: 22deg;
+    --enhanced-modal-close-scale: 0.32;
+}
+
+body.enhanced-display .modal.blur-effect:is(.badge-source, .context-source).show:not(.hiding) .modal-content {
+    transform: perspective(900px) translate3d(0, 0, 0) rotateX(0deg) scale(1);
+    opacity: 1;
+}
+
+body.enhanced-display .modal.blur-effect:is(.badge-source, .context-source).hiding .modal-content {
+    transform: perspective(850px)
+        translate3d(0, var(--enhanced-modal-close-y, 0), var(--enhanced-modal-close-z, 0))
+        rotateX(var(--enhanced-modal-close-rotate, 0deg))
+        scale(var(--enhanced-modal-close-scale, 1));
+    opacity: 0;
+    transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+        opacity 0.16s ease-in 0.1s,
+        backdrop-filter 0.3s ease;
+}
+
+body.enhanced-display .modal.blur-effect:is(.badge-source, .context-source).show:not(.hiding) .modal-content::after,
+body.enhanced-display .modal.blur-effect:is(.badge-source, .context-source).hiding .modal-content::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 2.5px;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(115deg,
+            transparent 12%,
+            rgba(255, 255, 255, 0.22) 28%,
+            rgba(142, 149, 162, 0.98) 47%,
+            rgba(240, 242, 246, 0.96) 55%,
+            transparent 82%);
+    background-size: 220% 100%;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    filter: drop-shadow(0 0 12px rgba(130, 137, 150, 0.64));
+    z-index: 20;
+}
+
+body.enhanced-display .modal.blur-effect:is(.badge-source, .context-source).show:not(.hiding) .modal-content::after {
+    animation: settingsModalEdgeIn 0.36s ease-out both;
+}
+
+body.enhanced-display .modal.blur-effect:is(.badge-source, .context-source).hiding .modal-content::after {
+    animation: settingsModalEdgeOut 0.28s ease-in both;
+}
+
+@keyframes settingsModalEdgeIn {
+    0% {
+        background-position: 230% 0;
+        opacity: 0;
+    }
+
+    24% {
+        opacity: 0.95;
+    }
+
+    100% {
+        background-position: -130% 0;
+        opacity: 0;
+    }
+}
+
+@keyframes settingsModalEdgeOut {
+    0% {
+        background-position: -130% 0;
+        opacity: 0;
+    }
+
+    30% {
+        opacity: 0.9;
+    }
+
+    100% {
+        background-position: 230% 0;
+        opacity: 0;
+    }
 }
 
 .modal-header {
@@ -6137,6 +6260,69 @@ body.scrolled .search-section {
     opacity: 1;
 }
 
+@media (hover: none), (pointer: coarse) {
+    body.dynamic-blur.enhanced-display .pointer-edge-light::after {
+        display: none;
+    }
+}
+
+/* 当前悬停控件的边缘光。径向渐变以鼠标在元素内的位置为圆心，
+   再用双 linear-gradient mask 只保留 1.5px 边框区域。 */
+body.dynamic-blur.enhanced-display .pointer-edge-light::after {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    padding: 1.5px;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(circle 104px at var(--pointer-edge-x, 50%) var(--pointer-edge-y, 50%),
+            rgba(255, 255, 255, 0.96) 0%,
+            rgba(var(--scheme-accent-rgb), 0.92) 14%,
+            rgba(var(--scheme-accent-rgb), 0.5) 40%,
+            rgba(var(--scheme-accent-rgb), 0.12) 70%,
+            transparent 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    filter: drop-shadow(0 0 8px rgba(var(--scheme-accent-rgb), 0.52));
+    z-index: 5;
+    animation: pointerEdgeLightIn 0.16s ease-out both;
+}
+
+/* 灰色控件的边缘光沿用中性色，避免搜索框、灰色按钮和小组件卡片突然发出主题绿光。 */
+body.dynamic-blur.enhanced-display .pointer-edge-light.pointer-edge-neutral::after {
+    background: radial-gradient(circle 104px at var(--pointer-edge-x, 50%) var(--pointer-edge-y, 50%),
+            rgba(255, 255, 255, 0.94) 0%,
+            rgba(95, 99, 104, 0.52) 16%,
+            rgba(95, 99, 104, 0.2) 48%,
+            rgba(95, 99, 104, 0.05) 74%,
+            transparent 100%);
+    filter: drop-shadow(0 0 8px rgba(95, 99, 104, 0.28));
+}
+
+@media (prefers-color-scheme: dark) {
+    body.dynamic-blur.enhanced-display .pointer-edge-light.pointer-edge-neutral::after {
+        background: radial-gradient(circle 104px at var(--pointer-edge-x, 50%) var(--pointer-edge-y, 50%),
+                rgba(255, 255, 255, 0.84) 0%,
+                rgba(255, 255, 255, 0.34) 18%,
+                rgba(255, 255, 255, 0.14) 50%,
+                rgba(255, 255, 255, 0.03) 74%,
+                transparent 100%);
+        filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.2));
+    }
+}
+
+@keyframes pointerEdgeLightIn {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
 /* 光晕的柔边靠 background 里的 radial-gradient 做（见 VisualEffectsMixin.createGlowOrbs），
    不要用 filter: blur()：这个元素在跑 transform 动画，带 blur 滤镜时 Chrome 无法复用
    缓存的模糊纹理，每一帧都要重算一次 60px 半径的高斯模糊，4 个光晕就是每帧 4 次。
@@ -7244,13 +7430,14 @@ body.wallpaper-layers-ready {
     }
 }
 
-/* 屏幕宽度小于 600px 时，设置页面改为单栏 */
+/* 屏幕宽度小于 700px 时，设置页面改为单栏（避免左右栏都被压得过窄）。 */
 
-@media (max-width: 599px) {
+@media (max-width: 699px) {
     .modal-content {
         overflow: hidden;
         display: flex;
         flex-direction: column;
+        height: 100%;
         max-height: 90vh;
     }
 
@@ -8252,8 +8439,8 @@ body:not(.dynamic-blur) .radial-wheel {
 }
 
 .widget-task-io-btn {
-    width: 22px;
-    height: 22px;
+    width: 32px;
+    height: 32px;
     display: flex;
     align-items: center;
     justify-content: center;

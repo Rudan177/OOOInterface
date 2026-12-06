@@ -3,12 +3,12 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="format-detection" content="telephone=no">
-    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <script src="../Script/core/font-loader.js"></script>
     <title>About OOO Interface</title>
 </head>
 
@@ -128,6 +128,11 @@
             100% {
                 background-position: 0% 50%;
             }
+        }
+
+        /* 图标字体异步加载完成前先留白，避免在按钮和标签中显示图标字面名称。 */
+        html:not(.icons-ready) .material-icons {
+            visibility: hidden;
         }
 
         @keyframes kuangjia {
@@ -722,6 +727,7 @@
             animation: enhancedCardEnter 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
             animation-delay: calc(var(--i, 0) * 0.12s);
             opacity: 0;
+            box-shadow: 0 10px 32px rgba(0, 0, 0, 0.08), 0 0 18px rgba(0, 174, 0, 0.04);
         }
 
         body.enhanced-display .section-card:hover {
@@ -741,6 +747,92 @@
 
         body.enhanced-display .version-container {
             animation: containerFadeIn 1s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+        }
+
+        body.enhanced-display .float-btn {
+            animation: aboutFloatGlow 4.2s ease-in-out infinite;
+        }
+
+        @keyframes aboutFloatGlow {
+            0%,
+            100% {
+                filter: drop-shadow(0 6px 14px rgba(0, 140, 0, 0.12));
+            }
+
+            50% {
+                filter: drop-shadow(0 8px 24px rgba(0, 190, 120, 0.3));
+            }
+        }
+
+        /* 增强显示的鼠标边缘光：浅色灰色卡片用深灰亮边，深色模式用浅灰亮边。 */
+        body.enhanced-display .pointer-edge-light::after {
+            content: '';
+            position: absolute;
+            inset: -1px;
+            padding: 1.5px;
+            border-radius: inherit;
+            pointer-events: none;
+            background: radial-gradient(circle 104px at var(--pointer-edge-x, 50%) var(--pointer-edge-y, 50%),
+                    rgba(255, 255, 255, 0.96) 0%,
+                    rgba(0, 190, 90, 0.9) 14%,
+                    rgba(0, 190, 90, 0.45) 42%,
+                    rgba(0, 190, 90, 0.1) 72%,
+                    transparent 100%);
+            -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+            -webkit-mask-composite: xor;
+            mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+            mask-composite: exclude;
+            filter: drop-shadow(0 0 8px rgba(0, 180, 90, 0.34));
+            z-index: 5;
+            animation: aboutEdgeLightIn 0.16s ease-out both;
+        }
+
+        body.enhanced-display .pointer-edge-light.pointer-edge-neutral::after {
+            background: radial-gradient(circle 104px at var(--pointer-edge-x, 50%) var(--pointer-edge-y, 50%),
+                    rgba(255, 255, 255, 0.94) 0%,
+                    rgba(95, 99, 104, 0.52) 16%,
+                    rgba(95, 99, 104, 0.2) 48%,
+                    rgba(95, 99, 104, 0.05) 74%,
+                    transparent 100%);
+            filter: drop-shadow(0 0 8px rgba(95, 99, 104, 0.28));
+        }
+
+        body.dark-theme .pointer-edge-light.pointer-edge-neutral::after {
+            background: radial-gradient(circle 104px at var(--pointer-edge-x, 50%) var(--pointer-edge-y, 50%),
+                    rgba(255, 255, 255, 0.84) 0%,
+                    rgba(255, 255, 255, 0.34) 18%,
+                    rgba(255, 255, 255, 0.14) 50%,
+                    rgba(255, 255, 255, 0.03) 74%,
+                    transparent 100%);
+            filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.2));
+        }
+
+        @media (prefers-color-scheme: dark) {
+            body:not(.light-theme) .pointer-edge-light.pointer-edge-neutral::after {
+                background: radial-gradient(circle 104px at var(--pointer-edge-x, 50%) var(--pointer-edge-y, 50%),
+                        rgba(255, 255, 255, 0.84) 0%,
+                        rgba(255, 255, 255, 0.34) 18%,
+                        rgba(255, 255, 255, 0.14) 50%,
+                        rgba(255, 255, 255, 0.03) 74%,
+                        transparent 100%);
+                filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.2));
+            }
+        }
+
+        @keyframes aboutEdgeLightIn {
+            from {
+                opacity: 0;
+            }
+
+            to {
+                opacity: 1;
+            }
+        }
+
+        @media (hover: none), (pointer: coarse) {
+            body.enhanced-display .pointer-edge-light::after {
+                display: none;
+            }
         }
 
         @keyframes containerFadeIn {
@@ -786,6 +878,24 @@
 
         .version-card.hidden {
             display: none;
+        }
+
+        .history-expand-btn {
+            align-self: center;
+            border: 1px solid var(--bg-version-border);
+            border-radius: 999px;
+            padding: 10px 22px;
+            background: var(--bg-version);
+            color: var(--text-heading);
+            font: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s ease, transform 0.2s ease;
+        }
+
+        .history-expand-btn:hover {
+            transform: translateY(-1px);
         }
 
         body:not(.dynamic-blur) .version-card {
