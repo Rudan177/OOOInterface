@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：e7e225f0ec29b0ed    模块数：50
+// 源码指纹：5dc6d29b9e6cc6c8    模块数：50
 // 入口：main/Script/core/main.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -17486,6 +17486,21 @@ const SettingsMixin = {
             result.feedCustomSources = savedSettings.feedCustomSources
                 .filter(item => item && typeof item.url === 'string' && item.url)
                 .slice(0, 20);
+        }
+        if (savedSettings.feedPersonalizedSources && typeof savedSettings.feedPersonalizedSources === 'object') {
+            // 只保留明确开启的平台，避免把旧数据里的多余字段带回来。
+            const personalizedSources = {};
+            Object.keys(savedSettings.feedPersonalizedSources).forEach((id) => {
+                if (savedSettings.feedPersonalizedSources[id] === true) {
+                    personalizedSources[id] = true;
+                }
+            });
+            result.feedPersonalizedSources = personalizedSources;
+        }
+        if (savedSettings.feedSourceOrder && Array.isArray(savedSettings.feedSourceOrder)) {
+            result.feedSourceOrder = savedSettings.feedSourceOrder
+                .filter(id => typeof id === 'string' && id)
+                .slice(0, 40);
         }
         if (savedSettings.feedPersonalized !== undefined) result.feedPersonalized = savedSettings.feedPersonalized;
         if (savedSettings.feedInterest && Array.isArray(savedSettings.feedInterest)) {

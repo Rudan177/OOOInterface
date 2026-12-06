@@ -292,6 +292,21 @@ export const SettingsMixin = {
                 .filter(item => item && typeof item.url === 'string' && item.url)
                 .slice(0, 20);
         }
+        if (savedSettings.feedPersonalizedSources && typeof savedSettings.feedPersonalizedSources === 'object') {
+            // 只保留明确开启的平台，避免把旧数据里的多余字段带回来。
+            const personalizedSources = {};
+            Object.keys(savedSettings.feedPersonalizedSources).forEach((id) => {
+                if (savedSettings.feedPersonalizedSources[id] === true) {
+                    personalizedSources[id] = true;
+                }
+            });
+            result.feedPersonalizedSources = personalizedSources;
+        }
+        if (savedSettings.feedSourceOrder && Array.isArray(savedSettings.feedSourceOrder)) {
+            result.feedSourceOrder = savedSettings.feedSourceOrder
+                .filter(id => typeof id === 'string' && id)
+                .slice(0, 40);
+        }
         if (savedSettings.feedPersonalized !== undefined) result.feedPersonalized = savedSettings.feedPersonalized;
         if (savedSettings.feedInterest && Array.isArray(savedSettings.feedInterest)) {
             result.feedInterest = savedSettings.feedInterest.slice(0, 40);
