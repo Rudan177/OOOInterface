@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：5872914ee5b41c77    模块数：50
+// 源码指纹：2fcb38fbb7345e23    模块数：50
 // 入口：main/Script/core/main.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -12711,11 +12711,10 @@ const FEED_SOURCE_DEFS = [
     { id: 'sspai', name: '少数派', icon: 'article', accent: '#d71a1b', accent2: '#ff6b6b', accentRgb: '215, 26, 27' }
 ];
 
-// 可登录平台。只读取登录 Cookie 是否存在，不上传任何 Cookie 内容。
+// 可登录并拉取账号内容的平台。抖音、小红书推荐接口有签名风控，
+// 扩展内拿不到账号内容，因此不提供个性化入口。
 const FEED_ACCOUNT_DEFS = [
-    { id: 'douyin', name: '抖音', icon: 'music_note', url: 'https://www.douyin.com/', cookieUrl: 'https://www.douyin.com/', cookieName: 'sessionid' },
     { id: 'weibo', name: '微博', icon: 'tag', url: 'https://weibo.com/', cookieUrl: 'https://weibo.com/', cookieName: 'SUB' },
-    { id: 'xhs', name: '小红书', icon: 'auto_awesome', url: 'https://www.xiaohongshu.com/', cookieUrl: 'https://www.xiaohongshu.com/', cookieName: 'web_session' },
     { id: 'bilibili', name: 'B站', icon: 'smart_display', url: 'https://www.bilibili.com/', cookieUrl: 'https://www.bilibili.com/', cookieName: 'SESSDATA' }
 ];
 
@@ -12790,6 +12789,14 @@ const FeedMixin = {
         this._feedWheelHandler = null;
         this._feedAccountState = {};
         this._feedSettingsBound = false;
+        // 清掉已不支持账号内容的平台遗留的个性化开关。
+        const supportedAccounts = new Set(FEED_ACCOUNT_DEFS.map((account) => account.id));
+        const personalized = this.settings.feedPersonalizedSources || {};
+        const pruned = {};
+        Object.keys(personalized).forEach((id) => {
+            if (supportedAccounts.has(id) && personalized[id] === true) pruned[id] = true;
+        });
+        this.settings.feedPersonalizedSources = pruned;
         // 到顶拉伸与手势状态：连续手势需要拉够阈值，断开后再次滑动直接返回。
         this._feedPull = 0;
         this._feedPullArmed = false;
@@ -13347,7 +13354,9 @@ const FeedMixin = {
     },
     async fetchBingFeed(query) {
         const keyword = query || '热点新闻';
-        const url = 'https://www.bing.com/news/search?q=' + encodeURIComponent(keyword) + '&format=RSS';
+        // 必应资讯默认按相关度排序，会混入很久以前的文章；按发布时间排序才是最新资讯。
+        const url = 'https://www.bing.com/news/search?q=' + encodeURIComponent(keyword) +
+            '&format=RSS&qft=' + encodeURIComponent('sortbydate="1"');
         const text = await this.fetchFeedText(url);
         const items = this.parseFeedXml(text, '必应资讯', url);
         if (!items.length) throw new Error('必应资讯暂无内容');
@@ -13454,6 +13463,15 @@ const FeedMixin = {
             .filter((item) => this.isSafeFeedUrl(item.url));
     },
     async fetchWeiboFeed() {
+        // 开启该平台的个性化后，优先读取账号自己的关注/推荐流。
+        if (this.isFeedPersonalizedSource('weibo')) {
+            try {
+                const items = await this.fetchWeiboAccountFeed();
+                if (items.length) return items;
+            } catch (err) {
+                // 未登录或被风控时回退到公开热搜。
+            }
+        }
         const json = await this.fetchFeedJSON('https://weibo.com/ajax/side/hotSearch', {
             headers: { 'Accept': 'application/json' }
         });
@@ -13472,6 +13490,56 @@ const FeedMixin = {
                 };
             });
     },
+    isFeedPersonalizedSource(id) {
+        const map = this.settings.feedPersonalizedSources || {};
+        return map[id] === true;
+    },
+    /**
+     * 带登录 Cookie 请求微博推荐时间线；失败时由调用方回退热搜。
+     */
+    async fetchWeiboAccountFeed() {
+        const headers = { 'Accept': 'application/json' };
+        if (typeof chrome !== 'undefined' && chrome.cookies) {
+            try {
+                const cookie = await chrome.cookies.get({ url: 'https://weibo.com/', name: 'XSRF-TOKEN' });
+                if (cookie && cookie.value) headers['X-XSRF-TOKEN'] = decodeURIComponent(cookie.value);
+            } catch (err) {
+                // 读不到 XSRF Cookie 时仍尝试请求，由接口结果决定。
+            }
+        }
+        const url = 'https://weibo.com/ajax/feed/hottimeline?since_id=0&refresh=0' +
+            '&group_id=102803&containerid=102803&extparam=' +
+            encodeURIComponent('discover|new_feed') + '&max_id=0&count=20';
+        const json = await this.fetchFeedJSON(url, { credentials: 'include', headers: headers });
+        const statuses = (json && json.data && json.data.statuses) || [];
+        return statuses
+            .filter((item) => item && (item.text_raw || item.text))
+            .map((item) => {
+                const text = this.stripFeedTags(item.text_raw || item.text || '')
+                    .replace(/\s+/g, ' ').trim();
+                const pagePic = item.page_info && item.page_info.page_pic;
+                const pic = (pagePic && pagePic.url) ||
+                    (Array.isArray(item.pic_ids) && item.pic_ids[0]
+                        ? 'https://wx1.sinaimg.cn/large/' + item.pic_ids[0] + '.jpg'
+                        : '');
+                const user = item.user || {};
+                return {
+                    title: this.trimFeedText(text, 90) || '微博推荐',
+                    desc: user.screen_name ? '@' + user.screen_name : '',
+                    url: item.mblogid ? ('https://m.weibo.cn/detail/' + item.mblogid)
+                        : (user.id ? 'https://weibo.com/' + user.id : 'https://weibo.com/'),
+                    hot: this.formatFeedCount(
+                        (Number(item.reposts_count) || 0) +
+                        (Number(item.comments_count) || 0) +
+                        (Number(item.attitudes_count) || 0)
+                    ),
+                    meta: '微博推荐',
+                    time: '',
+                    image: this.resolveFeedUrl(pic, 'https://weibo.com/')
+                };
+            })
+            .filter((item) => this.isSafeFeedUrl(item.url));
+    },
     async fetchDouyinFeed() {
         const json = await this.fetchFeedJSON('https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/word/');
         const list = (json && json.word_list) || [];
@@ -13487,6 +13555,15 @@ const FeedMixin = {
             }));
     },
     async fetchBilibiliFeed() {
+        // 开启该平台的个性化后，优先读取账号自己的观看历史。
+        if (this.isFeedPersonalizedSource('bilibili')) {
+            try {
+                const items = await this.fetchBilibiliAccountFeed();
+                if (items.length) return items;
+            } catch (err) {
+                // 未登录或被风控时回退到排行榜/热门。
+            }
+        }
         let json = await this.fetchFeedJSON('https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=all');
         let list = (json && json.data && json.data.list) || [];
         if (!list.length) {
@@ -13504,6 +13581,28 @@ const FeedMixin = {
                 meta: 'B站热门',
                 time: '',
                 image: this.normalizeFeedImageUrl(item.pic)
+            }))
+            .filter((item) => this.isSafeFeedUrl(item.url));
+    },
+    /**
+     * 带登录 Cookie 读取 B 站观看历史，作为该平台的账号推荐内容。
+     */
+    async fetchBilibiliAccountFeed() {
+        const json = await this.fetchFeedJSON(
+            'https://api.bilibili.com/x/web-interface/history/cursor?ps=30&type=archive',
+            { credentials: 'include' }
+        );
+        const list = (json && json.data && json.data.list) || [];
+        return list
+            .filter((item) => item && item.title && item.history && item.history.bvid)
+            .map((item) => ({
+                title: item.title,
+                desc: [item.author_name, item.tag_name].filter(Boolean).join(' · '),
+                url: 'https://www.bilibili.com/video/' + item.history.bvid,
+                hot: '',
+                meta: 'B站观看历史',
+                time: '',
+                image: this.normalizeFeedImageUrl(item.pic || item.cover)
             }))
             .filter((item) => this.isSafeFeedUrl(item.url));
     },
@@ -13875,6 +13974,9 @@ const FeedMixin = {
                     map[id] = personalizedSource.checked;
                     this.settings.feedPersonalizedSources = map;
                     this.saveFeedSettings();
+                    // 切换个性化后清掉该来源缓存，让信息流按新的取数方式重拉。
+                    if (this._feedCache && this._feedCache[id]) delete this._feedCache[id];
+                    if (this.feedOpen && this.feedActiveId === id) this.loadFeedSource(id, true);
                     this.updateFeedSubtitle();
                     const state = this._feedAccountState && this._feedAccountState[id];
                     if (personalizedSource.checked && (!state || state.logged !== true)) {
@@ -14322,6 +14424,15 @@ const FeedMixin = {
         }
         // 只有登录状态真的变化时才重绘，避免返回时列表被重复重建、滚动跳动。
         if (changed && document.getElementById('feed-source-options')) this.renderFeedSourceOptions();
+        // 登录完成后，已开启个性化的来源需要用账号数据重新取一次。
+        if (changed && this.feedOpen) {
+            Object.keys(this._feedAccountState).forEach((id) => {
+                if (this.isFeedPersonalizedSource(id) && this._feedCache[id]) delete this._feedCache[id];
+            });
+            if (this.isFeedPersonalizedSource(this.feedActiveId)) {
+                this.loadFeedSource(this.feedActiveId, true);
+            }
+        }
         if (this.feedOpen) this.updateFeedSubtitle();
     },
     readFeedAccountCookie(account) {
