@@ -86,3 +86,4 @@
 | 20261206 | 耀斑 | HOYO-MiX / YMIR | 214s | 1 | Official |
 | 20261207 | 居谷地，见繁星 | HOYO-MiX | 174s | 1 | Contribute |
 | 20261208 | 使一颗心免于哀伤（安可） | 知更鸟 / HOYO-MiX / Chevy | 45s | 1 | Contribute |
+| 20261209 | 清泉之诗 Callirhoe's Prayer | HOYO-MiX | 155s | 1 | Official |
