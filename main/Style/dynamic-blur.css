@@ -27,6 +27,14 @@ body.dynamic-blur.homepage-wallpaper #glow-orbs-container {
     opacity: 1;
 }
 
+/* 聚焦搜索框时向外投出的光：近处白光 + 远处主题色。
+   悬停时的边缘光由顶层光照图层负责（见 styles.css 的鼠标跟随光照），这里只留一层柔和的外晕，
+   不再叠 1px 的贴边亮线：那圈硬边在相邻控件旁边会被照成一圈波纹。 */
+body.dynamic-blur.enhanced-display {
+    --search-focus-light: 0 0 24px rgba(255, 255, 255, 0.1),
+        0 0 64px rgba(var(--scheme-accent-rgb), 0.12);
+}
+
 /* 底部铭牌 - 高级视觉效果 */
 body.dynamic-blur .ooo-badge {
     transition: background 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94), border-color 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94), box-shadow 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94), transform 0.35s ease-out, opacity 0.3s ease;
@@ -157,10 +165,7 @@ body.dynamic-blur:not(.scrolled).homepage-wallpaper .search-container:focus-with
 
 body.dynamic-blur:not(.scrolled).enhanced-display .search-container:hover,
 body.dynamic-blur:not(.scrolled).enhanced-display .search-container:focus-within {
-    box-shadow:
-        0 0 40px rgba(255, 255, 255, 0.2),
-        0 0 80px rgba(255, 255, 255, 0.1),
-        0 12px 40px rgba(0, 0, 0, 0.12);
+    box-shadow: var(--search-focus-light), 0 12px 40px rgba(0, 0, 0, 0.12);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -217,10 +222,7 @@ body.scrolled.dynamic-blur.homepage-wallpaper .search-container:focus-within {
 
 body.scrolled.dynamic-blur.enhanced-display .search-container:hover,
 body.scrolled.dynamic-blur.enhanced-display .search-container:focus-within {
-    box-shadow:
-        0 0 40px rgba(255, 255, 255, 0.2),
-        0 0 80px rgba(255, 255, 255, 0.1),
-        0 12px 40px rgba(0, 0, 0, 0.12);
+    box-shadow: var(--search-focus-light), 0 12px 40px rgba(0, 0, 0, 0.12);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -357,268 +359,39 @@ body.dynamic-blur:not(.scrolled).enhanced-display.homepage-wallpaper .engine-btn
     }
 }
 
-/* 选中的搜索引擎按钮 - 配色方案 */
-body.dynamic-blur.color-scheme-green .engine-btn.active,
-body.dynamic-blur.homepage-wallpaper.color-scheme-green .engine-btn.active {
-    background: #00AE90 !important;
-    color: white !important;
+/* 选中的搜索引擎按钮 - 配色方案。
+   毛玻璃模式下不再按方案各写一套：填充取 --scheme-fill（脚本写入的纯色或渐变），
+   填充上的文字取 --scheme-on-fill。
+   选择器必须带上 :not(.scrolled)：带壁纸的主页毛玻璃规则多一个 :not([style*="background-image: none"])，
+   具体性更高，而两边都是 !important，具体性低的一方会被压回毛玻璃底色，选中态就看不出填充了。 */
+body.dynamic-blur .engine-btn.active,
+body.dynamic-blur.homepage-wallpaper .engine-btn.active,
+body.dynamic-blur:not(.scrolled) .engine-btn.active,
+body.dynamic-blur:not(.scrolled).homepage-wallpaper .engine-btn.active {
+    background: var(--scheme-fill) !important;
+    color: var(--scheme-on-fill) !important;
     border: none !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
 }
 
-body.dynamic-blur.color-scheme-blue .engine-btn.active,
-body.dynamic-blur.homepage-wallpaper.color-scheme-blue .engine-btn.active {
-    background: var(--primary-color) !important;
-    color: white !important;
-    border: none !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-}
-
-body.dynamic-blur.color-scheme-black-white .engine-btn.active,
-body.dynamic-blur.homepage-wallpaper.color-scheme-black-white .engine-btn.active {
-    background: #000000 !important;
-    color: white !important;
-    border: none !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-}
-
-/* 新星调配色方案 - 选中搜索引擎按钮 */
-body.dynamic-blur.color-scheme-tianyi-blue .engine-btn.active,
-body.dynamic-blur.homepage-wallpaper.color-scheme-tianyi-blue .engine-btn.active,
-body.dynamic-blur.color-scheme-vibrant-red .engine-btn.active,
-body.dynamic-blur.homepage-wallpaper.color-scheme-vibrant-red .engine-btn.active,
-body.dynamic-blur.color-scheme-classic-gold .engine-btn.active,
-body.dynamic-blur.homepage-wallpaper.color-scheme-classic-gold .engine-btn.active,
-body.dynamic-blur.color-scheme-isolation .engine-btn.active,
-body.dynamic-blur.homepage-wallpaper.color-scheme-isolation .engine-btn.active {
-    background-image: var(--scheme-gradient) !important;
-    color: white !important;
-    border: none !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-}
-
-body.dynamic-blur.color-scheme-custom .engine-btn.active,
-body.dynamic-blur.homepage-wallpaper.color-scheme-custom .engine-btn.active,
-body.dynamic-blur.color-scheme-theme-add .engine-btn.active,
-body.dynamic-blur.homepage-wallpaper.color-scheme-theme-add .engine-btn.active {
-    background: var(--scheme-gradient) !important;
-    color: white !important;
-    border: none !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-}
-
-@media (prefers-color-scheme: dark) {
-
-    body.dynamic-blur.color-scheme-green .engine-btn.active,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-green .engine-btn.active {
-        background: #00AE90 !important;
-        border: none !important;
-        backdrop-filter: none !important;
-        -webkit-backdrop-filter: none !important;
-    }
-
-    body.dynamic-blur.color-scheme-blue .engine-btn.active,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-blue .engine-btn.active {
-        background: var(--scheme-accent) !important;
-        border: none !important;
-        backdrop-filter: none !important;
-        -webkit-backdrop-filter: none !important;
-    }
-
-    body.dynamic-blur.color-scheme-black-white .engine-btn.active,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-black-white .engine-btn.active {
-        background: #ffffff !important;
-        color: #303134 !important;
-        border: none !important;
-        backdrop-filter: none !important;
-        -webkit-backdrop-filter: none !important;
-    }
-
-    /* 新星调配色方案 - 暗色模式 */
-    body.dynamic-blur.color-scheme-tianyi-blue .engine-btn.active,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-tianyi-blue .engine-btn.active,
-    body.dynamic-blur.color-scheme-vibrant-red .engine-btn.active,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-vibrant-red .engine-btn.active,
-    body.dynamic-blur.color-scheme-classic-gold .engine-btn.active,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-classic-gold .engine-btn.active,
-    body.dynamic-blur.color-scheme-isolation .engine-btn.active,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-isolation .engine-btn.active {
-        background-image: var(--scheme-gradient) !important;
-        border: none !important;
-        backdrop-filter: none !important;
-        -webkit-backdrop-filter: none !important;
-    }
-
-    body.dynamic-blur.color-scheme-custom .engine-btn.active,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-custom .engine-btn.active,
-    body.dynamic-blur.color-scheme-theme-add .engine-btn.active,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-theme-add .engine-btn.active {
-        background: var(--scheme-gradient) !important;
-        border: none !important;
-        backdrop-filter: none !important;
-        -webkit-backdrop-filter: none !important;
-    }
-}
-
-/* 新星调配色方案 - dynamic-blur 模式下保留渐变 */
-body.dynamic-blur.color-scheme-tianyi-blue .apply-btn,
-body.dynamic-blur.homepage-wallpaper.color-scheme-tianyi-blue .apply-btn,
-body.dynamic-blur.color-scheme-vibrant-red .apply-btn,
-body.dynamic-blur.homepage-wallpaper.color-scheme-vibrant-red .apply-btn,
-body.dynamic-blur.color-scheme-classic-gold .apply-btn,
-body.dynamic-blur.homepage-wallpaper.color-scheme-classic-gold .apply-btn,
-body.dynamic-blur.color-scheme-isolation .apply-btn,
-body.dynamic-blur.homepage-wallpaper.color-scheme-isolation .apply-btn,
-body.dynamic-blur.color-scheme-custom .apply-btn,
-body.dynamic-blur.homepage-wallpaper.color-scheme-custom .apply-btn,
-body.dynamic-blur.color-scheme-theme-add .apply-btn,
-body.dynamic-blur.homepage-wallpaper.color-scheme-theme-add .apply-btn {
-    background: var(--scheme-gradient) !important;
-    backdrop-filter: blur(120px) saturate(1.6) !important;
-    -webkit-backdrop-filter: blur(120px) saturate(1.6) !important;
+body.dynamic-blur .engine-btn.active:hover,
+body.dynamic-blur.homepage-wallpaper .engine-btn.active:hover,
+body.dynamic-blur:not(.scrolled) .engine-btn.active:hover,
+body.dynamic-blur:not(.scrolled).homepage-wallpaper .engine-btn.active:hover {
+    background: var(--scheme-fill) !important;
+    color: var(--scheme-on-fill) !important;
     border: none !important;
 }
 
-/* 新星调配色方案 - 其余底部图标按钮为透明底 + 描边 */
-body.dynamic-blur.color-scheme-tianyi-blue .settings-plus-btn,
-body.dynamic-blur.color-scheme-vibrant-red .settings-plus-btn,
-body.dynamic-blur.color-scheme-classic-gold .settings-plus-btn,
-body.dynamic-blur.color-scheme-isolation .settings-plus-btn,
-body.dynamic-blur.color-scheme-custom .settings-plus-btn,
-body.dynamic-blur.color-scheme-theme-add .settings-plus-btn {
-    background: transparent !important;
-    background-image: none !important;
-    backdrop-filter: blur(20px) saturate(1.5) !important;
-    -webkit-backdrop-filter: blur(20px) saturate(1.5) !important;
-    border: 1px solid var(--scheme-accent) !important;
-    color: var(--scheme-accent) !important;
+/* 增强显示下，选中的引擎按钮像被点亮的胶囊：内缘一圈高光，外侧投出主题色光晕 */
+body.dynamic-blur.enhanced-display .engine-btn.active {
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.2),
+        0 6px 22px rgba(var(--scheme-accent-rgb), 0.36);
 }
 
-body.dynamic-blur.color-scheme-tianyi-blue .settings-import-btn,
-body.dynamic-blur.color-scheme-vibrant-red .settings-import-btn,
-body.dynamic-blur.color-scheme-classic-gold .settings-import-btn,
-body.dynamic-blur.color-scheme-isolation .settings-import-btn,
-body.dynamic-blur.color-scheme-custom .settings-import-btn,
-body.dynamic-blur.color-scheme-theme-add .settings-import-btn {
-    background: transparent !important;
-    background-image: none !important;
-    backdrop-filter: blur(20px) saturate(1.5) !important;
-    -webkit-backdrop-filter: blur(20px) saturate(1.5) !important;
-    border: 1px solid var(--scheme-accent) !important;
-    color: var(--scheme-accent) !important;
-}
 
-body.dynamic-blur.color-scheme-tianyi-blue .wallpaper-badge-config-entry,
-body.dynamic-blur.color-scheme-vibrant-red .wallpaper-badge-config-entry,
-body.dynamic-blur.color-scheme-classic-gold .wallpaper-badge-config-entry,
-body.dynamic-blur.color-scheme-isolation .wallpaper-badge-config-entry,
-body.dynamic-blur.color-scheme-custom .wallpaper-badge-config-entry,
-body.dynamic-blur.color-scheme-theme-add .wallpaper-badge-config-entry {
-    background: transparent !important;
-    background-image: none !important;
-    backdrop-filter: blur(20px) saturate(1.5) !important;
-    -webkit-backdrop-filter: blur(20px) saturate(1.5) !important;
-    border: 1px solid var(--scheme-accent) !important;
-    color: var(--scheme-accent) !important;
-}
-
-body.dynamic-blur.color-scheme-tianyi-blue .context-menu.show .context-menu-item:hover,
-body.dynamic-blur.color-scheme-vibrant-red .context-menu.show .context-menu-item:hover,
-body.dynamic-blur.color-scheme-classic-gold .context-menu.show .context-menu-item:hover,
-body.dynamic-blur.color-scheme-isolation .context-menu.show .context-menu-item:hover,
-body.dynamic-blur.color-scheme-custom .context-menu.show .context-menu-item:hover,
-body.dynamic-blur.color-scheme-theme-add .context-menu.show .context-menu-item:hover {
-    background: var(--scheme-gradient) !important;
-    color: white !important;
-}
-
-body.dynamic-blur.color-scheme-green .engine-btn.active:hover,
-body.dynamic-blur.homepage-wallpaper.color-scheme-green .engine-btn.active:hover {
-    background: #00AE90 !important;
-    color: white !important;
-    border: none !important;
-}
-
-body.dynamic-blur.color-scheme-blue .engine-btn.active:hover,
-body.dynamic-blur.homepage-wallpaper.color-scheme-blue .engine-btn.active:hover {
-    background: var(--primary-color) !important;
-    color: white !important;
-    border: none !important;
-}
-
-body.dynamic-blur.color-scheme-black-white .engine-btn.active:hover,
-body.dynamic-blur.homepage-wallpaper.color-scheme-black-white .engine-btn.active:hover {
-    background: #000000 !important;
-    color: white !important;
-    border: none !important;
-}
-
-body.dynamic-blur.color-scheme-custom .engine-btn.active:hover,
-body.dynamic-blur.homepage-wallpaper.color-scheme-custom .engine-btn.active:hover,
-body.dynamic-blur.color-scheme-theme-add .engine-btn.active:hover,
-body.dynamic-blur.homepage-wallpaper.color-scheme-theme-add .engine-btn.active:hover {
-    background: var(--scheme-gradient) !important;
-    color: white !important;
-    border: none !important;
-}
-
-/* 新星调配色方案 - 选中搜索引擎按钮悬停 */
-body.dynamic-blur.color-scheme-tianyi-blue .engine-btn.active:hover,
-body.dynamic-blur.homepage-wallpaper.color-scheme-tianyi-blue .engine-btn.active:hover,
-body.dynamic-blur.color-scheme-vibrant-red .engine-btn.active:hover,
-body.dynamic-blur.homepage-wallpaper.color-scheme-vibrant-red .engine-btn.active:hover,
-body.dynamic-blur.color-scheme-classic-gold .engine-btn.active:hover,
-body.dynamic-blur.homepage-wallpaper.color-scheme-classic-gold .engine-btn.active:hover,
-body.dynamic-blur.color-scheme-isolation .engine-btn.active:hover,
-body.dynamic-blur.homepage-wallpaper.color-scheme-isolation .engine-btn.active:hover {
-    background-image: var(--scheme-gradient) !important;
-    color: white !important;
-    border: none !important;
-}
-
-@media (prefers-color-scheme: dark) {
-
-    body.dynamic-blur.color-scheme-green .engine-btn.active:hover,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-green .engine-btn.active:hover {
-        background: #00AE90 !important;
-        border: none !important;
-    }
-
-    body.dynamic-blur.color-scheme-blue .engine-btn.active:hover,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-blue .engine-btn.active:hover {
-        background: var(--scheme-accent) !important;
-        border: none !important;
-    }
-
-    body.dynamic-blur.color-scheme-black-white .engine-btn.active:hover,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-black-white .engine-btn.active:hover {
-        background: #ffffff !important;
-        color: #303134 !important;
-        border: none !important;
-    }
-
-    /* 新星调配色方案 - 暗色模式悬停 */
-    body.dynamic-blur.color-scheme-tianyi-blue .engine-btn.active:hover,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-tianyi-blue .engine-btn.active:hover,
-    body.dynamic-blur.color-scheme-vibrant-red .engine-btn.active:hover,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-vibrant-red .engine-btn.active:hover,
-    body.dynamic-blur.color-scheme-classic-gold .engine-btn.active:hover,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-classic-gold .engine-btn.active:hover,
-    body.dynamic-blur.color-scheme-isolation .engine-btn.active:hover,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-isolation .engine-btn.active:hover,
-    body.dynamic-blur.color-scheme-custom .engine-btn.active:hover,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-custom .engine-btn.active:hover,
-    body.dynamic-blur.color-scheme-theme-add .engine-btn.active:hover,
-    body.dynamic-blur.homepage-wallpaper.color-scheme-theme-add .engine-btn.active:hover {
-        background-image: var(--scheme-gradient) !important;
-        border: none !important;
-    }
-}
 
 /* 快速访问链接 - 高级视觉效果 */
 body.scrolled.dynamic-blur #quick-access-links {
@@ -782,47 +555,58 @@ body.dynamic-blur .setting-group {
     border: none;
 }
 
+/* 设置面板的毛玻璃配方：面板自身用一套，面板内的次要按钮、输入框与下拉共用另一套，
+   浅色与深色只换变量值，不再逐个控件写覆盖。 */
+body.dynamic-blur {
+    --glass-filter: blur(120px) saturate(1.6);
+    --glass-panel-bg: rgba(var(--surface-color-rgb), 0.5);
+    --glass-panel-border: rgba(255, 255, 255, 0.3);
+    --glass-control-bg: rgba(var(--surface-color-rgb), 0.5);
+    --glass-control-border: rgba(255, 255, 255, 0.3);
+}
+
+@media (prefers-color-scheme: light) {
+    body.dynamic-blur {
+        --glass-panel-bg: rgba(235, 237, 240, 0.65);
+        --glass-panel-border: rgba(0, 0, 0, 0.08);
+        --glass-control-bg: rgba(225, 228, 232, 0.7);
+        --glass-control-border: rgba(0, 0, 0, 0.1);
+    }
+}
+
 body.dynamic-blur .right-panel-upper {
-    background: rgba(var(--surface-color-rgb), 0.5);
-    backdrop-filter: blur(120px) saturate(1.6);
-    -webkit-backdrop-filter: blur(120px) saturate(1.6);
-    border: 1px solid rgba(255, 255, 255, 0.3);
+    background: var(--glass-panel-bg);
+    backdrop-filter: var(--glass-filter);
+    -webkit-backdrop-filter: var(--glass-filter);
+    border: 1px solid var(--glass-panel-border);
 }
 
 /* 下钻切换时承载旧视图的幽灵层（见 styles.css）：跟随面板自身的高级视觉外观，
    否则切换瞬间会露出一块不透明的实心面板。 */
 body.dynamic-blur .panel-transition-ghost {
-    background: rgba(var(--surface-color-rgb), 0.5);
-    backdrop-filter: blur(120px) saturate(1.6);
-    -webkit-backdrop-filter: blur(120px) saturate(1.6);
+    background: var(--glass-panel-bg);
+    backdrop-filter: var(--glass-filter);
+    -webkit-backdrop-filter: var(--glass-filter);
 }
 
+/* 主操作按钮：填充取配色方案的 --scheme-fill，所有方案下都是同一套外观 */
 body.dynamic-blur .apply-btn {
-    background: rgba(var(--scheme-accent-rgb), 0.8);
-    backdrop-filter: blur(120px) saturate(1.6);
-    -webkit-backdrop-filter: blur(120px) saturate(1.6);
-    border: 1px solid rgba(255, 255, 255, 0.3);
+    background: var(--scheme-fill);
+    backdrop-filter: var(--glass-filter);
+    -webkit-backdrop-filter: var(--glass-filter);
+    border: 1px solid var(--glass-control-border);
 }
 
-body.dynamic-blur .reset-btn {
-    background: rgba(var(--surface-color-rgb), 0.5);
-    backdrop-filter: blur(120px) saturate(1.6);
-    -webkit-backdrop-filter: blur(120px) saturate(1.6);
-    border: 1px solid rgba(255, 255, 255, 0.3);
-}
-
-body.dynamic-blur .about-feedback-btn {
-    background: rgba(var(--surface-color-rgb), 0.5);
-    backdrop-filter: blur(120px) saturate(1.6);
-    -webkit-backdrop-filter: blur(120px) saturate(1.6);
-    border: 1px solid rgba(255, 255, 255, 0.3);
-}
-
-body.dynamic-blur .reset-developer-btn {
-    background: rgba(var(--surface-color-rgb), 0.5);
-    backdrop-filter: blur(120px) saturate(1.6);
-    -webkit-backdrop-filter: blur(120px) saturate(1.6);
-    border: 1px solid rgba(255, 255, 255, 0.3);
+body.dynamic-blur .reset-btn,
+body.dynamic-blur .about-feedback-btn,
+body.dynamic-blur .reset-developer-btn,
+body.dynamic-blur .select-selected,
+body.dynamic-blur .select-items,
+body.dynamic-blur .slider-value-input {
+    background: var(--glass-control-bg);
+    backdrop-filter: var(--glass-filter);
+    -webkit-backdrop-filter: var(--glass-filter);
+    border: 1px solid var(--glass-control-border);
 }
 
 body.dynamic-blur .setting-group.action-buttons {
@@ -834,29 +618,8 @@ body.dynamic-blur .modal-body {
     background: transparent;
 }
 
-body.dynamic-blur .select-selected {
-    background: rgba(var(--surface-color-rgb), 0.5);
-    backdrop-filter: blur(120px) saturate(1.6);
-    -webkit-backdrop-filter: blur(120px) saturate(1.6);
-    border: 1px solid rgba(255, 255, 255, 0.3);
-}
-
-body.dynamic-blur .select-items {
-    background: rgba(var(--surface-color-rgb), 0.5);
-    backdrop-filter: blur(120px) saturate(1.6);
-    -webkit-backdrop-filter: blur(120px) saturate(1.6);
-    border: 1px solid rgba(255, 255, 255, 0.3);
-}
-
 body.dynamic-blur .select-item:hover {
-    background: rgba(0, 0, 0, 0.01);
-}
-
-body.dynamic-blur .slider-value-input {
-    background: rgba(var(--surface-color-rgb), 0.5);
-    backdrop-filter: blur(120px) saturate(1.6);
-    -webkit-backdrop-filter: blur(120px) saturate(1.6);
-    border: 1px solid rgba(255, 255, 255, 0.3);
+    background: var(--state-hover);
 }
 
 body.dynamic-blur .switch input:not(:checked) + .slider {
@@ -866,99 +629,25 @@ body.dynamic-blur .switch input:not(:checked) + .slider {
     -webkit-backdrop-filter: blur(8px);
 }
 
-body.dynamic-blur .switch .slider:before {
+body.dynamic-blur .switch input:checked + .slider:before {
     background: rgba(255, 255, 255, 0.95);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
 }
 
 @media (prefers-color-scheme: light) {
-    body.dynamic-blur .right-panel-upper {
-        background: rgba(235, 237, 240, 0.65) !important;
-        border: 1px solid rgba(0, 0, 0, 0.08) !important;
-    }
-
-    body.dynamic-blur .panel-transition-ghost {
-        background: rgba(235, 237, 240, 0.65) !important;
-    }
-
-    body.dynamic-blur .apply-btn {
-        background: rgba(var(--scheme-accent-rgb), 0.85) !important;
-        border: 1px solid rgba(0, 0, 0, 0.08) !important;
-    }
-
-    body.dynamic-blur .reset-btn {
-        background: rgba(225, 228, 232, 0.7) !important;
-        border: 1px solid rgba(0, 0, 0, 0.1) !important;
-    }
-
-    body.dynamic-blur .select-selected {
-        background: rgba(225, 228, 232, 0.7) !important;
-        border: 1px solid rgba(0, 0, 0, 0.1) !important;
-    }
-
-    body.dynamic-blur .select-items {
-        background: rgba(225, 228, 232, 0.7) !important;
-        border: 1px solid rgba(0, 0, 0, 0.1) !important;
-    }
-
-    body.dynamic-blur .slider-value-input {
-        background: rgba(225, 228, 232, 0.7) !important;
-        border: 1px solid rgba(0, 0, 0, 0.1) !important;
-    }
-
     body.dynamic-blur .switch input:not(:checked) + .slider {
-        background: rgba(0, 0, 0, 0.07) !important;
-        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1) !important;
+        background: rgba(0, 0, 0, 0.07);
+        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
     }
 
-    body.dynamic-blur .switch .slider:before {
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12) !important;
+    body.dynamic-blur .switch input:checked + .slider:before {
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
     }
 }
 
 /* 高级视觉 - 设置菜单操作按钮（透明底 + 描边 + 毛玻璃模糊） */
-body.dynamic-blur .settings-plus-btn {
-    background: transparent !important;
-    backdrop-filter: blur(20px) saturate(1.5) !important;
-    -webkit-backdrop-filter: blur(20px) saturate(1.5) !important;
-    border: 1px solid rgba(255, 255, 255, 0.15) !important;
-    color: var(--text-color) !important;
-    box-shadow: none;
-    transform: none !important;
-    transition: background-color 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
-}
-
-body.dynamic-blur .settings-plus-btn:hover {
-    background: rgba(var(--surface-color-rgb), 0.35) !important;
-    transform: none !important;
-}
-
-body.dynamic-blur .settings-plus-btn:active {
-    background: rgba(var(--surface-color-rgb), 0.25) !important;
-    transform: none !important;
-}
-
-body.dynamic-blur .settings-import-btn {
-    background: transparent !important;
-    backdrop-filter: blur(20px) saturate(1.5) !important;
-    -webkit-backdrop-filter: blur(20px) saturate(1.5) !important;
-    border: 1px solid rgba(255, 255, 255, 0.15) !important;
-    color: var(--text-color) !important;
-    box-shadow: none;
-    transform: none !important;
-    transition: background-color 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
-}
-
-body.dynamic-blur .settings-import-btn:hover {
-    background: rgba(var(--surface-color-rgb), 0.35) !important;
-    transform: none !important;
-}
-
-body.dynamic-blur .settings-import-btn:active {
-    background: rgba(var(--surface-color-rgb), 0.25) !important;
-    transform: none !important;
-}
-
+body.dynamic-blur .settings-plus-btn,
+body.dynamic-blur .settings-import-btn,
 body.dynamic-blur .wallpaper-badge-config-entry {
     background: transparent !important;
     backdrop-filter: blur(20px) saturate(1.5) !important;
@@ -970,11 +659,15 @@ body.dynamic-blur .wallpaper-badge-config-entry {
     transition: background-color 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
 }
 
+body.dynamic-blur .settings-plus-btn:hover,
+body.dynamic-blur .settings-import-btn:hover,
 body.dynamic-blur .wallpaper-badge-config-entry:hover {
     background: rgba(var(--surface-color-rgb), 0.35) !important;
     transform: none !important;
 }
 
+body.dynamic-blur .settings-plus-btn:active,
+body.dynamic-blur .settings-import-btn:active,
 body.dynamic-blur .wallpaper-badge-config-entry:active {
     background: rgba(var(--surface-color-rgb), 0.25) !important;
     transform: none !important;

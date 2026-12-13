@@ -6,6 +6,7 @@
 import { ProxyManager } from '../proxy.js';
 import { SYNC_KEYS } from '../storage-sync.js';
 import { checkOnlineRollingUpdate } from '../online-update.js';
+import { normalizeSiAgentConfig } from './SiAgentMixin.js';
 
 export const SettingsMixin = {
     /**
@@ -87,6 +88,7 @@ export const SettingsMixin = {
         this.syncWidgetPanelUI();
         this.syncBadgeOpenMethodUI();
         this.syncFocusSearchUI();
+        this.syncSiAccountSummary();
     },
     syncFocusSearchUI() {
         const toggle = document.getElementById('focus-search-toggle');
@@ -181,6 +183,10 @@ export const SettingsMixin = {
 
         if (savedSettings.searchHistoryItems && Array.isArray(savedSettings.searchHistoryItems)) {
             result.searchHistoryItems = savedSettings.searchHistoryItems.filter(item => typeof item === 'string' && item.trim());
+        }
+
+        if (savedSettings.siAgent && typeof savedSettings.siAgent === 'object') {
+            result.siAgent = normalizeSiAgentConfig(savedSettings.siAgent);
         }
 
         if (savedSettings.engineLocked !== undefined) result.engineLocked = savedSettings.engineLocked;

@@ -554,7 +554,11 @@ getWidgetSubtitle (widget) {
     const data = widget.data || {};
     switch (widget.type) {
         case 'weather': return data.city ? '城市：' + data.city : '默认城市：南昌';
-        case 'ai-agent': return data.port ? '端口：' + data.port : '未配置端口';
+        case 'ai-agent': {
+            const cfg = typeof this.getSiAgentConfig === 'function' ? this.getSiAgentConfig() : null;
+            if (!cfg || !cfg.baseUrl) return '未配置 SI 账户';
+            return cfg.mode === 'mcp' ? 'MCP 接入' : '纯 API 调用';
+        }
         case 'email': return data.apiUrl ? 'API：' + data.apiUrl : (data.provider || 'gmail');
         case 'tasks': {
             const n = Array.isArray(data.items) ? data.items.length : 0;
@@ -863,36 +867,24 @@ showWidgetConfigForm (listContainer, widget, presetType) {
     }
 
     if (type === 'ai-agent') {
-        const portRow = document.createElement('div');
-        portRow.className = 'widget-add-form-row';
-        const portLabel = document.createElement('label');
-        portLabel.textContent = '端口号';
-        portRow.appendChild(portLabel);
+        const cfg = typeof self.getSiAgentConfig === 'function' ? self.getSiAgentConfig() : { mode: 'mcp' };
+        const accountRow = document.createElement('div');
+        accountRow.className = 'widget-add-form-row';
+        const accountLabel = document.createElement('label');
+        accountLabel.textContent = 'SI 账户';
+        accountRow.appendChild(accountLabel);
         const inputWrap = document.createElement('div');
         inputWrap.className = 'widget-input-row';
-        const portInput = document.createElement('input');
-        portInput.type = 'number';
-        portInput.min = '1';
-        portInput.max = '65535';
-        portInput.placeholder = '如：8899';
-        portInput.value = data.port || '';
-        inputWrap.appendChild(portInput);
-        const testBtn = document.createElement('button');
-        testBtn.className = 'widget-input-btn';
-        testBtn.innerHTML = '<span class="material-icons" style="font-size:15px">speed</span>测试';
-        testBtn.addEventListener('click', () => {
-            const port = portInput.value.trim();
-            if (!port) { portInput.value = '端口号'; return; }
-            self.showNotification('正在测试 127.0.0.1:' + port + '…');
+        const settingsBtn = document.createElement('button');
+        settingsBtn.className = 'widget-input-btn';
+        settingsBtn.innerHTML = '<span class="material-icons" style="font-size:15px">tune</span>'
+            + (cfg.mode === 'mcp' ? 'MCP 接入' : '纯 API 调用');
+        settingsBtn.addEventListener('click', () => {
+            self.openSiAccountSettings();
         });
-        inputWrap.appendChild(testBtn);
-        portRow.appendChild(inputWrap);
-        const hint = document.createElement('div');
-        hint.className = 'widget-add-form-hint';
-        hint.textContent = 'SI Agent 服务地址为 127.0.0.1:' + (data.port || '端口号') + '，需本地已运行对应服务';
-        portRow.appendChild(hint);
-        form.appendChild(portRow);
-        extraFields.port = portInput;
+        inputWrap.appendChild(settingsBtn);
+        accountRow.appendChild(inputWrap);
+        form.appendChild(accountRow);
     }
 
     if (type === 'email') {
@@ -1111,14 +1103,6 @@ showWidgetConfigForm (listContainer, widget, presetType) {
 
         if (extraFields.city) {
             newData.city = extraFields.city.value.trim() || '南昌';
-        }
-        if (extraFields.port) {
-            const port = extraFields.port.value.trim();
-            if (port && (!/^\d+$/.test(port) || +port < 1 || +port > 65535)) {
-                self.showNotification('端口号无效（1-65535）');
-                return;
-            }
-            newData.port = port;
         }
         if (extraFields.provider) {
             newData.provider = extraFields.provider.value;

@@ -319,7 +319,7 @@ body.qa-browser-open .qa-panel-search {
     box-shadow: var(--shadow);
 }
 
-/* 圆形图标按钮（Home / Back / Next）。 */
+/* 圆形图标按钮（Home / Back / Next）：形状、状态层与焦点环沿用全站图标按钮的令牌。 */
 .qa-browser-btn {
     flex: 0 0 auto;
     width: 30px;
@@ -333,7 +333,7 @@ body.qa-browser-open .qa-panel-search {
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: background 0.2s ease, color 0.2s ease, transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    transition: var(--control-transition);
 }
 
 .qa-browser-btn svg {
@@ -344,12 +344,17 @@ body.qa-browser-open .qa-panel-search {
 }
 
 .qa-browser-btn:hover {
-    background: rgba(0, 0, 0, 0.08);
+    background: var(--state-hover);
     color: var(--text-color);
 }
 
 .qa-browser-btn:active {
-    transform: scale(0.9);
+    background: var(--state-press);
+    transform: scale(0.96);
+}
+
+.qa-browser-btn:focus-visible {
+    box-shadow: var(--focus-ring);
 }
 
 .qa-browser-btn:disabled {
@@ -357,12 +362,6 @@ body.qa-browser-open .qa-panel-search {
     cursor: default;
     background: transparent;
     transform: none;
-}
-
-@media (prefers-color-scheme: dark) {
-    .qa-browser-btn:hover {
-        background: rgba(255, 255, 255, 0.12);
-    }
 }
 
 /* 网址栏：胶囊输入框，沿用搜索框底色。 */
@@ -394,6 +393,7 @@ body.qa-browser-open .qa-panel-search {
 .qa-browser-url-input:focus {
     border-color: var(--primary-color);
     background: var(--background-color);
+    box-shadow: var(--focus-ring);
 }
 
 @media (prefers-color-scheme: dark) {

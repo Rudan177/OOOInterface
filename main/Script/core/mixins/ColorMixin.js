@@ -39,7 +39,8 @@ export const ColorMixin = {
         const colorConfig = this.getColorConfig();
 
         // 先移除所有旧配色方案类，再加回当前方案。
-        const colorClasses = ['color-scheme-green', 'color-scheme-blue', 'color-scheme-black-white', 'color-scheme-tianyi-blue', 'color-scheme-vibrant-red', 'color-scheme-classic-gold', 'color-scheme-isolation', 'color-scheme-custom', 'color-scheme-theme-add'];
+        // 与 color.js 的配色方案一一对应：漏掉哪一个，切换到该方案时旧方案的类名会残留在 body 上
+        const colorClasses = ['color-scheme-green', 'color-scheme-blue', 'color-scheme-black-white', 'color-scheme-tianyi-blue', 'color-scheme-vibrant-red', 'color-scheme-classic-gold', 'color-scheme-isolation', 'color-scheme-earth', 'color-scheme-custom', 'color-scheme-theme-add'];
         body.classList.remove(...colorClasses);
         body.classList.add('color-scheme-' + scheme);
 

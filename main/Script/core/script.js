@@ -310,8 +310,14 @@ export class OOOInterface {
         // 外部点击不需要等它，否则退场动画会晚半拍才起步。
         document.addEventListener('pointerdown', (e) => {
             const target = e.target;
+            // 搜索图标点击前先记下列表是否已经打开：pointerdown 里的同步渲染可能先把列表展开。
+            this._commandListVisibleOnPress = !!(this.commandListState && this.commandListState.visible);
             const inArea = target.closest && target.closest(
                 '.search-section, .search-history-container, .search-command-container, .engine-buttons');
+            // 记下这次按下是否落在搜索框上：聚焦搜索会把框放大上移，
+            // 按在框底边缘时抬起位置已经落到历史面板上，click 的目标不再是搜索框。
+            const inSearchBox = !!(target.closest && target.closest('.search-section'));
+            this._searchBoxPress = inSearchBox;
             if (!inArea) {
                 if (document.body.classList.contains('focus-search-active')) {
                     this.setFocusSearchFocused(false);
@@ -321,7 +327,39 @@ export class OOOInterface {
             // 点引擎按钮不主动进入（输入框此时并未聚焦），激活中则由 blur 防抖维持。
             if (target.closest('.engine-buttons')) return;
             this._focusSearchIntent = true;
+            // 先进入聚焦再让历史展开：面板在进入聚焦前是否已展开决定了下拉的贴底方式
+            //（见 refreshFocusSearchState 的 focus-search-attach），顺序反过来会多出一道缝。
             this.setFocusSearchFocused(true);
+            // 点在搜索框上时输入框必须拿到焦点，历史由 focus 事件一并展开。
+            // 点在图标或留白上浏览器不会给焦点，聚焦搜索照样把框放大，历史却展不开；
+            // 首屏 autofocus 已经让输入框聚焦时 focus() 不再触发事件，同样要手动补一次。
+            if (inSearchBox) {
+                const commandContainer = document.getElementById('search-command-container');
+                const panelOpen = searchHistoryContainer.classList.contains('show')
+                    || (commandContainer && commandContainer.classList.contains('show'));
+                // 搜索图标在 pointerdown 就切换指令列表：聚焦搜索会在按下瞬间把搜索框放大上移，
+                // 图标跟着位移，等到 mouseup 时 click 往往已经落到别的元素上，列表便展不开。
+                const onSearchIcon = !!(target.closest && target.closest('#search-icon'));
+                if (onSearchIcon) {
+                    if (e.button === 0) this.toggleSearchCommandMenu();
+                    return;
+                }
+                if (document.activeElement !== searchInput) {
+                    searchInput.focus();
+                } else if (!panelOpen) {
+                    // 面板已经展开时不重复渲染，避免列表的滚动位置被重置。
+                    this.syncSearchAssistantUI(searchInput.value);
+                }
+            }
+        }, true);
+
+        // 点搜索框上输入框以外的区域（图标、留白）时，浏览器默认会把焦点从输入框移走，
+        // blur 防抖随即把聚焦搜索收回。搜索框整体都应当把焦点留在输入框，这里拦掉默认的焦点转移。
+        document.addEventListener('mousedown', (e) => {
+            const target = e.target;
+            if (target.closest && target.closest('.search-section') && !searchInput.contains(target)) {
+                e.preventDefault();
+            }
         }, true);
 
         // 焦点离开搜索框后延迟收起聚焦状态：点删除按钮、清空按钮时焦点会短暂离开，
@@ -386,15 +424,38 @@ export class OOOInterface {
             });
         }
 
+        // 搜索图标：点击展开完整指令列表，选择后进入对应的组件模式。
+        const searchIcon = document.getElementById('search-icon');
+        if (searchIcon) {
+            searchIcon.addEventListener('click', (e) => {
+                e.stopPropagation();
+                // 指针点击已在 pointerdown 处理（图标会随聚焦放大位移，click 可能丢失）；
+                // 这里只补键盘与辅助技术产生的合成点击（detail 为 0）。
+                if (e.detail === 0) this.toggleSearchCommandMenu();
+            });
+            searchIcon.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    this._commandListVisibleOnPress = !!(this.commandListState && this.commandListState.visible);
+                    this.toggleSearchCommandMenu();
+                }
+            });
+        }
+
         document.addEventListener('click', (e) => {
             // 点引擎按钮不算离开搜索区：历史面板是搜索区流程里的一部分（在流动布局中撑着按钮的位置），
             // 在这里收起来会让整排引擎按钮跟着上移一大截，看起来就是切换时按钮跳了一下。
             const fromEngine = e.target.closest && e.target.closest('.engine-buttons');
-            if (!fromEngine && !searchHistoryContainer.contains(e.target) && !searchInput.contains(e.target)) {
+            // 按下时落在搜索框上的点击同样算区内（只认真实指针点击，键盘与手柄的合成点击 detail 为 0）：
+            // 聚焦搜索把框放大上移后，按在框底边缘的那一下抬起时已经落在历史面板上。
+            const inSearchBox = (e.detail > 0 && this._searchBoxPress)
+                || !!(e.target.closest && e.target.closest('.search-section'));
+            this._searchBoxPress = false;
+            if (!fromEngine && !inSearchBox && !searchHistoryContainer.contains(e.target)) {
                 this.hideSearchHistory();
             }
             const commandContainer = document.getElementById('search-command-container');
-            if (commandContainer && !commandContainer.contains(e.target) && !searchInput.contains(e.target)) {
+            if (commandContainer && !inSearchBox && !commandContainer.contains(e.target)) {
                 this.hideSearchCommandList();
             }
         });
@@ -509,6 +570,9 @@ export class OOOInterface {
                 this.closeFeedCustomAddView();
             } else if (rpu && rpu.dataset.subView === 'feed-account') {
                 this.panelTransition(rpu, 'pop', () => this.showFeedSettingsInRightPanel(true));
+            } else if (rpu && typeof rpu.dataset.subView === 'string' && rpu.dataset.subView.indexOf('si-picker-') === 0) {
+                // SI 账户设置的选择子页：返回表单页（与面板其他子页同为 pop）。
+                this.backFromSiPicker(rpu);
             } else if (rpu && rpu.dataset.subView === 'customize-items') {
                 this.backToContextMenuStyleView(rpu);
             } else if (rpu && (rpu.dataset.subView === 'quick-link-add' || rpu.dataset.subView === 'quick-link-edit')) {
@@ -553,6 +617,9 @@ export class OOOInterface {
                             this.closeFeedCustomAddView();
                         } else if (rpu && rpu.dataset.subView === 'feed-account') {
                             this.panelTransition(rpu, 'pop', () => this.showFeedSettingsInRightPanel(true));
+                        } else if (rpu && typeof rpu.dataset.subView === 'string' && rpu.dataset.subView.indexOf('si-picker-') === 0) {
+                            // SI 账户设置的选择子页：ESC 与顶部返回按钮一致，逐级回到表单页。
+                            this.backFromSiPicker(rpu);
                         } else if (rpu && (rpu.dataset.subView === 'widget-config' || rpu.dataset.subView === 'widget-type-picker')) {
                             // 小组件编辑/添加表单：ESC 返回列表（带滑出动画）。
                             const listContainer = rpu.querySelector('.widget-panel-list-container');
@@ -1466,6 +1533,15 @@ export class OOOInterface {
             quickLinksSelectSelected.addEventListener('click', (e) => {
                 e.stopPropagation();
                 this.showQuickLinksMenuInRightPanel();
+            });
+        }
+
+        // SI 账户设置：点击在右面板展开账户配置视图。
+        const siAccountSelected = document.getElementById('si-account-selected');
+        if (siAccountSelected) {
+            siAccountSelected.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.openSiAccountSettings();
             });
         }
 

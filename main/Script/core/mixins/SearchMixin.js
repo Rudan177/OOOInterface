@@ -207,6 +207,10 @@ export const SearchMixin = {
             this.executeTranslateModeQuery(trimmedQuery);
             return;
         }
+        if (this.searchCommandMode === 'si') {
+            this.executeSiAgentQuery(trimmedQuery);
+            return;
+        }
 
         // 「/」命令语法兜底路径（正常流程中前缀在输入空格时已被替换）：不进入搜索历史。
         if (trimmedQuery.startsWith('/')) {
@@ -256,7 +260,8 @@ export const SearchMixin = {
     getSlashCommands() {
         return [
             { name: 'web', icon: 'language', desc: '打开网页' },
-            { name: 'translate', icon: 'translate', desc: '翻译文本' }
+            { name: 'translate', icon: 'translate', desc: '翻译文本' },
+            { name: 'si', icon: 'smart_toy', desc: 'SI Agent 访问' }
         ];
     },
     isWebCommand(word) {
@@ -264,6 +269,9 @@ export const SearchMixin = {
     },
     isTranslateCommand(word) {
         return ['translate', 't', '翻译'].includes((word || '').toLowerCase());
+    },
+    isSiCommand(word) {
+        return ['si', 'agent', 'siagent', 'superintelligence', '智能'].includes((word || '').toLowerCase());
     },
     syncSearchAssistantUI(value) {
         if (typeof value !== 'string') value = '';
@@ -283,13 +291,22 @@ export const SearchMixin = {
             return;
         }
 
+        if (this.searchCommandMode === 'si') {
+            this.hideSearchCommandList();
+            this.updateSearchModeChip();
+            this.refreshSearchDropdownPanels();
+            return;
+        }
+
         if (value.startsWith('/')) {
             this.hideSearchHistory();
 
             // 「/别名 + 空格」：把前缀替换为左侧 chip，剩余文本作为参数继续输入。
             const entered = value.match(/^\/(\S+)\s([\s\S]*)$/);
-            if (entered && (this.isWebCommand(entered[1]) || this.isTranslateCommand(entered[1]))) {
-                const mode = this.isWebCommand(entered[1]) ? 'web' : 'translate';
+            if (entered && (this.isWebCommand(entered[1]) || this.isTranslateCommand(entered[1]) || this.isSiCommand(entered[1]))) {
+                const mode = this.isWebCommand(entered[1])
+                    ? 'web'
+                    : (this.isTranslateCommand(entered[1]) ? 'translate' : 'si');
                 const searchInput = document.getElementById('search-input');
                 if (searchInput) {
                     searchInput.value = entered[2] || '';
@@ -351,7 +368,9 @@ export const SearchMixin = {
             if (cmd.name.toLowerCase().startsWith(filter)) return true;
             const extraAliases = this.isWebCommand(cmd.name)
                 ? ['w', '网址']
-                : (this.isTranslateCommand(cmd.name) ? ['t', '翻译'] : []);
+                : (this.isTranslateCommand(cmd.name)
+                    ? ['t', '翻译']
+                    : (this.isSiCommand(cmd.name) ? ['agent', '智能'] : []));
             return extraAliases.some(alias => alias.toLowerCase().startsWith(filter));
         });
 
@@ -363,6 +382,7 @@ export const SearchMixin = {
         this.commandListState = { visible: true, items: items, highlight: -1 };
         this.renderSearchCommandItems();
         this.refreshSearchDropdownPanels();
+        this.setSearchIconExpanded(true);
     },
     hideSearchCommandList() {
         const container = document.getElementById('search-command-container');
@@ -373,6 +393,42 @@ export const SearchMixin = {
             this.commandListState.visible = false;
             this.commandListState.highlight = -1;
         }
+        this.setSearchIconExpanded(false);
+    },
+    setSearchIconExpanded(expanded) {
+        const icon = document.getElementById('search-icon');
+        if (icon) icon.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    },
+    /**
+     * 搜索图标点击：展开或收起完整指令列表。
+     * 按下时列表已可见就视为收起，避免 pointerdown 里的同步渲染先把列表打开、点击又把它关掉。
+     */
+    toggleSearchCommandMenu() {
+        const wasVisible = typeof this._commandListVisibleOnPress === 'boolean'
+            ? this._commandListVisibleOnPress
+            : !!(this.commandListState && this.commandListState.visible);
+        this._commandListVisibleOnPress = undefined;
+        if (wasVisible) {
+            this.hideSearchCommandList();
+            return;
+        }
+        this.showSearchCommandMenu();
+    },
+    showSearchCommandMenu() {
+        const items = this.getSlashCommands();
+        if (items.length === 0) return;
+
+        // 先聚焦再展开：focus 事件会按输入内容重渲染下拉，放在后面会把刚打开的列表关掉。
+        const searchInput = document.getElementById('search-input');
+        if (searchInput && document.activeElement !== searchInput) {
+            searchInput.focus();
+        }
+
+        this.hideSearchHistory();
+        this.commandListState = { visible: true, items: items, highlight: -1 };
+        this.renderSearchCommandItems();
+        this.refreshSearchDropdownPanels();
+        this.setSearchIconExpanded(true);
     },
     renderSearchCommandItems() {
         const list = document.querySelector('.search-command-list');
@@ -418,7 +474,9 @@ export const SearchMixin = {
             clearBtn.style.display = 'none';
         }
 
-        this.enterSearchCommandMode(this.isWebCommand(cmd.name) ? 'web' : 'translate');
+        this.enterSearchCommandMode(this.isWebCommand(cmd.name)
+            ? 'web'
+            : (this.isTranslateCommand(cmd.name) ? 'translate' : 'si'));
     },
     enterSearchCommandMode(mode) {
         this.searchCommandMode = mode;
@@ -431,7 +489,8 @@ export const SearchMixin = {
         if (searchInput) {
             searchInput.focus();
         }
-        this.showNotification('已进入' + (mode === 'web' ? '网址' : '翻译') + '模式');
+        const modeLabel = mode === 'web' ? '网址' : (mode === 'translate' ? '翻译' : 'SI Agent');
+        this.showNotification('已进入' + modeLabel + '模式');
     },
     exitSearchCommandMode(clearInput = true) {
         this.searchCommandMode = null;
@@ -454,7 +513,14 @@ export const SearchMixin = {
 
         const searchContainer = document.querySelector('.search-container');
         if (searchContainer) {
-            searchContainer.classList.toggle('mode-active', !!this.searchCommandMode);
+            const active = !!this.searchCommandMode;
+            searchContainer.classList.toggle('mode-active', active);
+            // 图标在模式内已收缩隐去，同时移出键盘焦点顺序，避免 Tab 落到看不见的按钮上。
+            const searchIcon = document.getElementById('search-icon');
+            if (searchIcon) {
+                searchIcon.setAttribute('aria-hidden', active ? 'true' : 'false');
+                searchIcon.tabIndex = active ? -1 : 0;
+            }
         }
 
         const iconEl = chip.querySelector('.search-mode-chip-icon');
@@ -469,6 +535,10 @@ export const SearchMixin = {
             textEl.textContent = this.translateSelectedPair
                 ? this.translateSelectedPair.from.label + '→' + this.translateSelectedPair.to.label
                 : '翻译';
+            chip.classList.add('expanded');
+        } else if (this.searchCommandMode === 'si') {
+            iconEl.textContent = 'smart_toy';
+            textEl.textContent = 'SI Agent';
             chip.classList.add('expanded');
         } else {
             chip.classList.remove('expanded');

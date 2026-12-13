@@ -32,6 +32,7 @@ import { FeedMixin } from './mixins/FeedMixin.js';
 import { QuickLinksMixin } from './mixins/QuickLinksMixin.js';
 import { SearchMixin } from './mixins/SearchMixin.js';
 import { TranslateMixin } from './mixins/TranslateMixin.js';
+import { SiAgentMixin } from './mixins/SiAgentMixin.js';
 import { SettingsMixin } from './mixins/SettingsMixin.js';
 import { SidePanelBridgeMixin } from './mixins/SidePanelBridgeMixin.js';
 import { RightPanelMixin } from './mixins/RightPanelMixin.js';
@@ -60,6 +61,7 @@ const MIXINS = [
     QuickLinksMixin,
     SearchMixin,
     TranslateMixin,
+    SiAgentMixin,
     SettingsMixin,
     SidePanelBridgeMixin,
     RightPanelMixin,

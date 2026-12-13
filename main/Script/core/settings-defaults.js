@@ -24,6 +24,17 @@ export const DEFAULT_SETTINGS = {
     searchHistory: true,
     searchSuggestions: true,
     searchHistoryItems: [],
+    // SI Agent 访问：搜索框 /si 指令使用的账户配置。
+    // mode 只有两种：mcp 统一走 OOO Agent Hub，direct 为纯 API 调用；
+    // provider 是模型提供方，protocol 决定直连 API 的请求与流式解析方式。
+    siAgent: {
+        mode: 'mcp',
+        provider: 'ooo-hub',
+        protocol: 'chat',
+        baseUrl: 'http://127.0.0.1:18790/v1',
+        apiKey: '',
+        model: 'auto'
+    },
     engineLocked: false,
     developerMode: false,
     proxyPort: null,

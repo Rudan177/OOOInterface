@@ -80,31 +80,36 @@
         }
 
         :root {
-            --primary-color: #00AE00;
-            --primary-dark: #008C00;
+            /* 浅色与深色取值各写一遍，由 light-dark() 按生效的 color-scheme 选取（跟随系统）。 */
+            color-scheme: light dark;
+            --primary-color: light-dark(#00AE00, #007a35);
+            --primary-dark: light-dark(#008C00, #006128);
             --primary-light: #00AE90;
             --accent-color: #10BF90;
-            --bg-body: transparent;
-            --bg-card: rgba(255, 255, 255, 0.115);
-            --bg-card-border: #00000050;
-            --text-primary: #1a1a1a;
-            --text-heading: #1a1a1a;
-            --text-paragraph: #2a2a2a;
-            --text-muted: #555;
-            --link-color: #008C00;
-        }
+            --bg-body: light-dark(transparent, #0a0a0a);
+            --bg-card: light-dark(rgba(255, 255, 255, 0.115), rgba(30, 30, 30, 0.6));
+            --bg-card-border: light-dark(#00000050, rgba(255, 255, 255, 0.15));
+            --text-primary: light-dark(#1a1a1a, #ffffff);
+            --text-heading: light-dark(#1a1a1a, #ffffff);
+            --text-paragraph: light-dark(#2a2a2a, #e0e0e0);
+            --text-muted: light-dark(#555, #888);
+            --link-color: light-dark(#008C00, #00c853);
 
-        @media (prefers-color-scheme: dark) {
-            :root {
-                --bg-body: #0a0a0a;
-                --bg-card: rgba(30, 30, 30, 0.6);
-                --bg-card-border: rgba(255, 255, 255, 0.15);
-                --text-primary: #ffffff;
-                --text-heading: #ffffff;
-                --text-paragraph: #e0e0e0;
-                --text-muted: #888;
-                --link-color: #00c853;
-            }
+            /* 组件语义色：版本徽章渐变、按钮光晕、卡片悬停阴影 */
+            --badge-a: light-dark(#00A846, #007A35);
+            --badge-b: light-dark(#00C853, #009040);
+            --start-btn-glow: light-dark(rgba(0, 174, 0, 0.35), rgba(0, 122, 53, 0.4));
+            --card-hover-shadow: 0 12px 40px light-dark(rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.4)),
+                0 0 30px light-dark(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.05));
+            --focus-ring: 0 0 0 3px light-dark(rgba(0, 174, 0, 0.32), rgba(0, 200, 83, 0.36));
+
+            /* 背景渐变各层的颜色 */
+            --grad-a1: light-dark(rgba(0, 174, 0, 0.1), rgba(0, 100, 0, 0.15));
+            --grad-a2: light-dark(rgba(16, 191, 144, 0.1), rgba(10, 80, 60, 0.15));
+            --grad-b: light-dark(rgba(0, 174, 0, 0.05), rgba(0, 100, 0, 0.08));
+            --grad-c: light-dark(rgba(16, 191, 144, 0.05), rgba(10, 80, 60, 0.08));
+            --grad-d: light-dark(rgba(0, 174, 0, 0.03), rgba(0, 100, 0, 0.05));
+            --grad-e: light-dark(rgba(16, 191, 144, 0.03), rgba(10, 80, 60, 0.05));
         }
 
         * {
@@ -123,25 +128,14 @@
             display: flex;
             flex-direction: column;
             align-items: center;
-            background: linear-gradient(135deg, rgba(0, 174, 0, 0.1) 0%, rgba(16, 191, 144, 0.1) 100%),
-                radial-gradient(circle at 20% 50%, rgba(0, 174, 0, 0.05) 0%, transparent 50%),
-                radial-gradient(circle at 80% 80%, rgba(16, 191, 144, 0.05) 0%, transparent 50%),
-                radial-gradient(circle at 40% 20%, rgba(0, 174, 0, 0.03) 0%, transparent 30%),
-                radial-gradient(circle at 60% 70%, rgba(16, 191, 144, 0.03) 0%, transparent 30%);
+            background: linear-gradient(135deg, var(--grad-a1) 0%, var(--grad-a2) 100%),
+                radial-gradient(circle at 20% 50%, var(--grad-b) 0%, transparent 50%),
+                radial-gradient(circle at 80% 80%, var(--grad-c) 0%, transparent 50%),
+                radial-gradient(circle at 40% 20%, var(--grad-d) 0%, transparent 30%),
+                radial-gradient(circle at 60% 70%, var(--grad-e) 0%, transparent 30%);
             background-color: var(--bg-body);
             background-size: 200% 200%;
             animation: gradientMove 15s ease infinite;
-        }
-
-        @media (prefers-color-scheme: dark) {
-            body {
-                background: linear-gradient(135deg, rgba(0, 100, 0, 0.15) 0%, rgba(10, 80, 60, 0.15) 100%),
-                    radial-gradient(circle at 20% 50%, rgba(0, 100, 0, 0.08) 0%, transparent 50%),
-                    radial-gradient(circle at 80% 80%, rgba(10, 80, 60, 0.08) 0%, transparent 50%),
-                    radial-gradient(circle at 40% 20%, rgba(0, 100, 0, 0.05) 0%, transparent 30%),
-                    radial-gradient(circle at 60% 70%, rgba(10, 80, 60, 0.05) 0%, transparent 30%);
-                background-color: var(--bg-body);
-            }
         }
 
         .splash-overlay {
@@ -260,7 +254,7 @@
             }
 
             .splash-hint {
-                background: #007a35;
+                background: var(--primary-color);
             }
         }
 
@@ -317,7 +311,7 @@
             align-items: center;
             gap: 6px;
             padding: 6px 14px;
-            background: linear-gradient(135deg, #00A846 0%, #00C853 100%);
+            background: linear-gradient(135deg, var(--badge-a) 0%, var(--badge-b) 100%);
             color: white;
             border-radius: 20px;
             font-size: 13px;
@@ -333,12 +327,6 @@
         .version-badge.show {
             opacity: 1;
             filter: blur(0);
-        }
-
-        @media (prefers-color-scheme: dark) {
-            .version-badge {
-                background: linear-gradient(135deg, #007A35 0%, #009040 100%);
-            }
         }
 
         .welcome-card {
@@ -489,7 +477,7 @@
         .start-btn:hover {
             background: var(--primary-dark);
             transform: translateY(-2px);
-            box-shadow: 0 4px 16px rgba(0, 174, 0, 0.35);
+            box-shadow: 0 4px 16px var(--start-btn-glow);
         }
 
         .start-btn:active {
@@ -508,17 +496,6 @@
             font-weight: 700;
             color: rgba(255, 255, 255, 0.9);
             background: transparent;
-        }
-
-        @media (prefers-color-scheme: dark) {
-            .start-btn {
-                background: #007a35;
-            }
-
-            .start-btn:hover {
-                background: #006128;
-                box-shadow: 0 4px 16px rgba(0, 122, 53, 0.4);
-            }
         }
 
         .footer {
@@ -587,7 +564,7 @@
 
         body.enhanced-display .welcome-card:hover {
             transform: translateY(-4px) scale(1.01);
-            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.15), 0 0 30px rgba(255, 255, 255, 0.08);
+            box-shadow: var(--card-hover-shadow);
             transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
         }
 
@@ -603,12 +580,6 @@
 
         body.enhanced-display .container.show {
             opacity: 1;
-        }
-
-        @media (prefers-color-scheme: dark) {
-            body.enhanced-display .welcome-card:hover {
-                box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4), 0 0 20px rgba(255, 255, 255, 0.05);
-            }
         }
 
         @media (max-width: 768px) {
@@ -819,7 +790,7 @@
 
             body.ready .splash-logo.exit {
                 border-radius: 50%;
-                background: rgba(255, 255, 255, 0.72);
+                background: light-dark(rgba(255, 255, 255, 0.72), rgba(24, 24, 24, 0.72));
                 -webkit-backdrop-filter: blur(6px);
                 backdrop-filter: blur(6px);
             }
@@ -827,16 +798,9 @@
             body.ready .splash-title.exit {
                 border-radius: 999px;
                 padding: 2px 16px;
-                background: rgba(255, 255, 255, 0.72);
+                background: light-dark(rgba(255, 255, 255, 0.72), rgba(24, 24, 24, 0.72));
                 -webkit-backdrop-filter: blur(6px);
                 backdrop-filter: blur(6px);
-            }
-
-            @media (prefers-color-scheme: dark) {
-                body.ready .splash-logo.exit,
-                body.ready .splash-title.exit {
-                    background: rgba(24, 24, 24, 0.72);
-                }
             }
         }
 
@@ -877,6 +841,17 @@
             .hero-section {
                 padding-top: 16px;
             }
+        }
+
+        /* ---------- 控件统一状态 ----------
+           开始按钮与版本徽章是同一类可聚焦控件：按压轻微缩小，键盘聚焦显示主题色焦点环。 */
+        .start-btn:active {
+            transform: scale(0.98);
+        }
+
+        .start-btn:focus-visible,
+        .version-badge:focus-visible {
+            box-shadow: var(--focus-ring);
         }
     </style>
 </head>

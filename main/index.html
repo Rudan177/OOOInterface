@@ -80,7 +80,8 @@
 
         <div class="search-section">
             <div class="search-container">
-                <div class="search-icon">
+                <div class="search-icon" id="search-icon" role="button" tabindex="0" title="展开指令列表"
+                    aria-label="展开指令列表" aria-expanded="false">
                     <svg focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
                         <path
                             d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z">
@@ -162,6 +163,37 @@
                     <div class="info-divider"></div>
                     <button class="info-close-btn">&times;</button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SI Agent 访问：/si 指令的对话与流式应答面板 -->
+    <div id="si-agent-panel" class="si-agent-panel" aria-hidden="true">
+        <div class="si-agent-card" role="dialog" aria-modal="true" aria-label="SI Agent">
+            <div class="si-agent-header">
+                <span class="material-icons si-agent-icon">smart_toy</span>
+                <div class="si-agent-heading">
+                    <span class="si-agent-title">SI Agent</span>
+                    <span class="si-agent-meta" id="si-agent-meta"></span>
+                </div>
+                <button type="button" id="si-agent-export" class="si-agent-tool" aria-label="导出聊天记录" title="导出聊天记录">
+                    <span class="material-icons">download</span>
+                </button>
+                <button type="button" id="si-agent-clear" class="si-agent-tool" aria-label="清空聊天记录" title="清空聊天记录">
+                    <span class="material-icons">delete_outline</span>
+                </button>
+                <button type="button" id="si-agent-close" class="si-agent-close" aria-label="关闭">
+                    <span class="material-icons">close</span>
+                </button>
+            </div>
+            <div class="si-agent-body" id="si-agent-body"></div>
+            <div class="si-agent-status" id="si-agent-status"></div>
+            <div class="si-agent-composer">
+                <input type="text" id="si-agent-input" class="si-agent-input" placeholder="继续追问…"
+                    autocomplete="off">
+                <button type="button" id="si-agent-send" class="si-agent-send" aria-label="发送" title="发送">
+                    <span class="material-icons">arrow_upward</span>
+                </button>
             </div>
         </div>
     </div>
@@ -348,6 +380,14 @@
                                     <option value="earth">地球色</option>
                                     <option value="custom">自定义</option>
                                 </select>
+                            </div>
+                        </div>
+
+                        <div class="setting-group" id="si-account-group">
+                            <label>SI 账户设置:</label>
+                            <div class="custom-select">
+                                <div class="select-selected select-drill" id="si-account-selected">未配置</div>
+                                <div class="select-items select-hide" id="si-account-items"></div>
                             </div>
                         </div>
 

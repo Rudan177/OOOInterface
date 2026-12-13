@@ -229,7 +229,17 @@ export const TranslateMixin = {
             return;
         }
 
-        this.showNotification('未知命令：“/' + word + '”，可用命令：web(w)、translate(t)');
+        if (this.isSiCommand(word)) {
+            const rest = (match[2] || '').trim();
+            if (!rest) {
+                this.showNotification('请输入要发送给 SI Agent 的内容，例如：/si 帮我总结这段话');
+                return;
+            }
+            await this.executeSiAgentQuery(rest);
+            return;
+        }
+
+        this.showNotification('未知命令：“/' + word + '”，可用命令：web(w)、translate(t)、si');
     },
     resolveTranslateLanguage(rawCode) {
         const code = (rawCode || '').toLowerCase().trim();
