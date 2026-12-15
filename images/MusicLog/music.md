@@ -89,3 +89,4 @@
 | 20261209 | 清泉之诗 Callirhoe's Prayer | HOYO-MiX | 155s | 1 | Official |
 | 20261210 | 旧宴新歌 Twice-Told Tales | HOYO-MiX | 50s | 1 | Official |
 | 20261211 | 风轻云暖 Snuggy Breeze | HOYO-MiX | 95s | 1 | Official |
+| 20261212 | 我恨明月不照我 | 阿YueYue | 252s | 1 | Contribute |
