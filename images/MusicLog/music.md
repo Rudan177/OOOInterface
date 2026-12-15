@@ -92,3 +92,4 @@
 | 20261212 | 我恨明月不照我 | 阿YueYue | 252s | 1 | Contribute |
 | 20261213 | 不要放弃 | 依格依薇 | 217s | 1 | Contribute |
 | 20261214 | 银白的希望 Fragile Fantasy | 陈致逸 / HOYO-MiX | 121s | 1 | Official |
+| 20261215 | 雪掩的往事 Snow-Buried Tales | 陈致逸 / HOYO-MiX | 92s | 1 | Official |
