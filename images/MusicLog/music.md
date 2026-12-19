@@ -95,3 +95,4 @@
 | 20261215 | 雪掩的往事 Snow-Buried Tales | 陈致逸 / HOYO-MiX | 92s | 1 | Official |
 | 20261216 | 皎洁的笑颜 Moonlike Smile | 陈致逸 / HOYO-MiX | 78s | 1 | Official |
 | 20261217 | 静谧的厅堂 In the Desolate Hallway | 陈致逸 / HOYO-MiX | 72s | 1 | Official |
+| 20261218 | 遗忘的流风 Ad Oblivione | 陈致逸 / HOYO-MiX | 134s | 1 | Official |
