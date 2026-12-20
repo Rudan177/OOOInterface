@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>LTS 5.4 全部更新 - OOOInterface</title>
+    <link rel="stylesheet" href="welc.css">
+</head>
+
+<body class="full-page">
+    <main class="full-container">
+        <header class="full-hero">
+            <img class="full-hero-logo" src="../images/db.png" alt="OOOInterface Logo">
+            <h1 class="full-hero-title" id="fullPageTitle"></h1>
+            <p class="full-hero-subtitle" id="fullPageSubtitle"></p>
+            <div class="version-badge">
+                <svg xmlns="http://www.w3.org/2000/svg" height="14px" viewBox="0 -960 960 960" width="14px"
+                    fill="currentColor" aria-hidden="true">
+                    <path
+                        d="M480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Zm-40 200h80v-240h-80v240Zm0-320h80v-80h-80v80Z" />
+                </svg>
+                v<span id="version"></span>
+            </div>
+            <div class="full-meta" id="fullMeta"></div>
+        </header>
+
+        <section class="welcome-card full-card">
+            <div class="card-header">
+                <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" width="20px"
+                    fill="currentColor" aria-hidden="true">
+                    <path
+                        d="M480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm-40-200h80v-240h-80v240Zm0-320h80v-80h-80v80Z" />
+                </svg>
+                <span id="cardHeaderText"></span>
+            </div>
+            <div class="card-body full-card-body">
+                <div class="full-updates" id="fullUpdates"></div>
+            </div>
+        </section>
+
+        <div class="action-area full-actions">
+            <a class="ghost-btn" id="backBtn" href="welc.html?manual=true"></a>
+            <button class="start-btn show" id="startBtn" type="button"></button>
+        </div>
+
+        <footer class="footer">
+            <p id="welc-footer"></p>
+        </footer>
+    </main>
+
+    <script src="../Script/version.js"></script>
+    <script src="update.js"></script>
+    <script src="full-update.js"></script>
+</body>
+
+</html>
