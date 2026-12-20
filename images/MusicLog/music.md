@@ -97,3 +97,4 @@
 | 20261217 | 静谧的厅堂 In the Desolate Hallway | 陈致逸 / HOYO-MiX | 72s | 1 | Official |
 | 20261218 | 遗忘的流风 Ad Oblivione | 陈致逸 / HOYO-MiX | 134s | 1 | Official |
 | 20261219 | 人生列车 Life Train | 哔哩哔哩拜年纪 / 秋葵AKIAOI | 234s | 1 | Official |
+| 20261220 | 我的角色 | 宴宁 / 鹿喑kana | 200s | 1 | Contribute |
