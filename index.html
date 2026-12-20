@@ -515,7 +515,6 @@
     <script>
         (function () {
             var figures = Array.from(document.querySelectorAll('.imgcontainer figure'));
-            var touchGesture = false;
 
             figures.forEach(function (fig, index) {
                 fig.style.zIndex = String(10 - index);
@@ -552,10 +551,6 @@
                 if (!fig.classList.contains('active')) activate(fig);
             }
 
-            document.addEventListener('pointerdown', function (e) {
-                touchGesture = e.pointerType === 'touch';
-            }, true);
-
             document.addEventListener('pointermove', handlePointerMove, { passive: true });
             document.documentElement.addEventListener('mouseleave', resetStack);
             document.addEventListener('pointercancel', resetStack, { passive: true });
@@ -564,30 +559,6 @@
             }, { passive: true });
             window.addEventListener('blur', resetStack);
             window.addEventListener('scroll', resetStack, { passive: true });
-
-            figures.forEach(function (fig) {
-                fig.addEventListener('click', function (e) {
-                    if (!touchGesture) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    var link = fig.querySelector('a');
-                    if (fig.classList.contains('expanded')) {
-                        if (link) window.open(link.href, link.target || '_blank');
-                        return;
-                    }
-                    resetStack();
-                    fig.classList.add('expanded');
-                    fig.style.zIndex = '100';
-                    figures.forEach(function (other) {
-                        if (other !== fig) other.classList.add('blurred');
-                    });
-                });
-            });
-
-            document.addEventListener('click', function (e) {
-                if (!touchGesture) return;
-                if (!e.target.closest('.imgcontainer figure')) resetStack();
-            });
 
             document.addEventListener('keydown', function (e) {
                 if (e.key === 'Escape') resetStack();
