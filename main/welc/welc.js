@@ -18,20 +18,31 @@
     C.changelog.forEach(function (section, i) {
         var div = document.createElement('div');
         div.className = 'changelog-section' + (i === 0 ? ' active' : '');
+
         var header = document.createElement('div');
         header.className = 'section-header';
         header.textContent = section.header;
+
         var ul = document.createElement('ul');
         ul.className = 'section-list';
-        section.items.forEach(function (item) {
+        section.items.forEach(function (item, n) {
             var li = document.createElement('li');
             li.textContent = item;
+            li.style.setProperty('--n', n);
             ul.appendChild(li);
         });
+
         div.appendChild(header);
         div.appendChild(ul);
         changelogContainer.appendChild(div);
     });
+
+    // 渲染全部更新入口
+    var fullUpdatesLink = document.getElementById('fullUpdatesLink');
+    document.getElementById('fullUpdatesLinkText').textContent = C.fullUpdateLink;
+    if (C.fullUpdateHref) {
+        fullUpdatesLink.setAttribute('href', C.fullUpdateHref);
+    }
 
     // 重新获取动态生成的元素
     var sections = document.querySelectorAll('.changelog-section');
@@ -40,7 +51,11 @@
     var isTransitioning = false;
 
     // 渲染按钮文字
-    document.getElementById('startBtn').textContent = C.nextBtn;
+    var startBtn = document.getElementById('startBtn');
+    var updateButtonLabel = function () {
+        startBtn.textContent = currentIndex + 1 >= sections.length ? C.finishBtn : C.nextBtn;
+    };
+    updateButtonLabel();
 
     // 渲染页脚
     document.getElementById('welc-footer').textContent = C.footer;
@@ -57,7 +72,6 @@
     var heroTagline = document.querySelector('.hero-tagline');
     var versionBadge = document.querySelector('.version-badge');
     var welcomeCard = document.querySelector('.welcome-card');
-    var startBtn = document.getElementById('startBtn');
 
     var urlParams = new URLSearchParams(window.location.search);
     var isManualOpen = urlParams.get('manual') === 'true';
@@ -70,7 +84,9 @@
     }
 
     function enterMain() {
-        if (isTransitioning) return;
+        if (isTransitioning) {
+            return;
+        }
         isTransitioning = true;
 
         document.body.classList.add('ready');
@@ -95,15 +111,15 @@
     }
 
     function advance() {
-        if (isTransitioning) return;
+        if (isTransitioning) {
+            return;
+        }
 
         if (currentIndex + 1 < sections.length) {
             sections[currentIndex].classList.remove('active');
             currentIndex++;
             sections[currentIndex].classList.add('active');
-            if (currentIndex + 1 >= sections.length) {
-                startBtn.textContent = C.finishBtn;
-            }
+            updateButtonLabel();
         } else {
             localStorage.setItem('hasVisited', 'true');
             localStorage.setItem('welcVersion', VERSION);
