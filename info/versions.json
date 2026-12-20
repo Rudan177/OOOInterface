@@ -1273,6 +1273,34 @@
           ]
         }
       ]
+    },
+    {
+      "version": "5.4:35",
+      "title": "版本更新",
+      "content": [
+        {
+          "type": "heading",
+          "text": "新增功能"
+        },
+        {
+          "type": "list",
+          "items": [
+            "新增全新时间墙功能",
+            "增强高级视觉效果",
+            "新增 OOOMCP接入"
+          ]
+        },
+        {
+          "type": "heading",
+          "text": "体验优化"
+        },
+        {
+          "type": "list",
+          "items": [
+            "修复了一些已知问题"
+          ]
+        }
+      ]
     }
   ]
 }

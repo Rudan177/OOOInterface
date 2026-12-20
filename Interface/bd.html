@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -37,11 +38,11 @@
     }
 
     .WenBen {
-        width: 80%; 
-        margin-top: 25px; 
-        margin-left: 50%; 
+        width: 80%;
+        margin-top: 25px;
+        margin-left: 50%;
         margin-bottom: 50px;
-        transform: translateX(-50%); 
+        transform: translateX(-50%);
         backdrop-filter: blur(25px);
         -webkit-backdrop-filter: blur(25px);
         border-radius: 20px;
@@ -95,7 +96,8 @@
         transition: color 0.3s ease;
     }
 
-    ul,ol {
+    ul,
+    ol {
         padding-left: 10%;
         width: 80%;
     }
@@ -316,13 +318,20 @@
         }
 
         .version-table th:nth-child(1),
-        .version-table td:nth-child(1) { width: 40%; }
+        .version-table td:nth-child(1) {
+            width: 40%;
+        }
 
         .version-table th:nth-child(2),
-        .version-table td:nth-child(2) { width: 40%; }
+        .version-table td:nth-child(2) {
+            width: 40%;
+        }
 
         .version-table th:nth-child(3),
-        .version-table td:nth-child(3) { width: 20%; text-align: right; }
+        .version-table td:nth-child(3) {
+            width: 20%;
+            text-align: right;
+        }
     }
 
     /* ===== 深色模式 ===== */
@@ -335,7 +344,10 @@
             background-color: rgba(20, 20, 30, 0.5);
         }
 
-        h1, h2, p, li {
+        h1,
+        h2,
+        p,
+        li {
             color: #e0e0e0;
         }
 
@@ -376,24 +388,28 @@
             width: 88%;
         }
 
-        ul, ol, .t {
+        ul,
+        ol,
+        .t {
             padding-left: 6%;
             width: 88%;
             margin-bottom: 15px;
         }
 
-        li, p {
+        li,
+        p {
             font-size: 17px;
             margin-top: -18px;
             margin-bottom: 15px;
             padding-bottom: 9px;
         }
     }
+</style>
 
-   </style>
 <body>
     <div class="WenBen">
-        <h1><span style="font-family: 'RUDAN';">OOOInterface</span></span>&nbsp;<span style="font-family: serif;">补丁下载引导</span></h1>
+        <h1><span style="font-family: 'RUDAN';">OOOInterface</span></span>&nbsp;<span
+                style="font-family: serif;">补丁下载引导</span></h1>
         <hr>
         <h2>重要通知</h2>
         <div class="t">
@@ -407,21 +423,21 @@
         </ul>
     </div>
     <div class="version-card">
-            <h1>版本支持状态</h1>
-            <hr class="version-divider">
-            <label class="support-btn" id="supportLabel"><input type="checkbox" id="supportCheck"> 仅显示支持版本</label>
+        <h1>版本支持状态</h1>
+        <hr class="version-divider">
+        <label class="support-btn" id="supportLabel"><input type="checkbox" id="supportCheck"> 仅显示支持版本</label>
         <table class="version-table" id="versionTable">
-                <thead>
-                    <tr>
-                        <th>版本</th>
-                        <th>状态</th>
-                        <th>天数</th>
-                    </tr>
-                </thead>
-                <tbody id="versionBody">
-                </tbody>
-            </table>
-        </div>
+            <thead>
+                <tr>
+                    <th>版本</th>
+                    <th>状态</th>
+                    <th>天数</th>
+                </tr>
+            </thead>
+            <tbody id="versionBody">
+            </tbody>
+        </table>
+    </div>
     <script type="application/json" id="versionData">
 [
   {"version":"OOOInterface 1.0 ~ 1.4","status":"停止支持","days":"--天","supported":false},
@@ -435,11 +451,12 @@
   {"version":"OOOInterface 27","status":"已于2026.7.17停止支持","days":"7天","supported":false},
   {"version":"OOOInterface 28","status":"已于2026.8.1停止支持","days":"15天","supported":false},
   {"version":"OOOInterface 29","status":"已于2026.8.9停止支持","days":"8天","supported":false},
-  {"version":"OOOInterface LTS 5.3","status":"于2026.12.15停止支持","days":"128天","supported":true},
+  {"version":"OOOInterface LTS 5.3","status":"已于2026.12.15停止支持","days":"128天","supported":false},
   {"version":"OOOInterface 31","status":"已于2026.9.29停止支持","days":"30天","supported":false},
   {"version":"OOOInterface 32","status":"已于2026.10.27停止支持","days":"30天","supported":false},
   {"version":"OOOInterface 33","status":"已于2026.11.24停止支持","days":"30天","supported":false},
-  {"version":"OOOInterface 34","status":"于2026.1.21停止支持","days":"60天","supported":true}
+  {"version":"OOOInterface 34","status":"于2026.1.21停止支持","days":"60天","supported":false},
+    {"version":"OOOInterface 35","status":"于2027年4月27日停止支持","days":"128天","supported":true}
 ]
     </script>
     <script>
@@ -454,7 +471,7 @@
                 const tr = document.createElement('tr');
                 const statusClass = !item.supported ? 'status-stopped'
                     : item.status.startsWith('即将') ? 'status-soon'
-                    : 'status-active';
+                        : 'status-active';
                 tr.innerHTML = `<td>${item.version}</td><td class="${statusClass}">${item.status}</td><td>${item.days}</td>`;
                 tbody.appendChild(tr);
             });
@@ -467,4 +484,5 @@
 <footer style="text-align: center;font-size: 18px; margin-bottom: 30px; ;">
     <a href="../index.html" style="margin-right: 10px;">返回首页</a>
 </footer>
+
 </html>
