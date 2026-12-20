@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="format-detection" content="telephone=no">
+    <title>OOOInterface 35</title>
+    <link rel="stylesheet" href="../core/style.css">
+    <style>
+        /* ============================================================
+           OOOInterface 35 · 朝光启序 Dawn Unfolds
+           首屏原样呈现海报，上滑收起海报露出更新内容，
+           再上滑整屏化开过渡到常规版本页
+           ============================================================ */
+
+        html,
+        body {
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+        }
+
+        html::-webkit-scrollbar,
+        body::-webkit-scrollbar {
+            display: none;
+            width: 0;
+            height: 0;
+        }
+
+        body.s35 {
+            margin: 0;
+            -webkit-font-smoothing: antialiased;
+            background-attachment: scroll;
+            background-size: 100% 100%;
+            background-repeat: no-repeat;
+        }
+
+        /* 只要海报，不要悬浮返回按钮 */
+        body.s35 .float-btn {
+            display: none !important;
+        }
+
+        /* ---------------- 舞台：一层一屏 ---------------- */
+        .stage {
+            position: relative;
+            height: 300vh;
+            height: 300svh;
+        }
+
+        .stage-view {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            height: 100vh;
+            height: 100svh;
+            overflow: hidden;
+            transform: translateZ(0);
+            backface-visibility: hidden;
+            pointer-events: none;
+            background-color: #4ac9a8;
+            background-image: url("35-backdrop.webp");
+            background-position: center;
+            background-size: cover;
+            background-repeat: no-repeat;
+        }
+
+        .stage-scene {
+            position: absolute;
+            inset: 0;
+            animation: sceneIn 1.3s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        @keyframes sceneIn {
+            from {
+                opacity: 0;
+                filter: blur(16px);
+                transform: scale(1.04);
+            }
+
+            to {
+                opacity: 1;
+                filter: blur(0);
+                transform: none;
+            }
+        }
+
+        html.js .stage-scene {
+            transition:
+                opacity 0.5s cubic-bezier(0.33, 0, 0.4, 1),
+                filter 0.5s cubic-bezier(0.33, 0, 0.4, 1),
+                transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        html.js body.s35.is-entered .stage-scene {
+            opacity: 0;
+            filter: blur(22px);
+            transform: scale(1.05);
+            visibility: hidden;
+            transition:
+                opacity 0.38s cubic-bezier(0.45, 0, 0.75, 0.5) 0.22s,
+                filter 0.38s cubic-bezier(0.45, 0, 0.75, 0.5) 0.22s,
+                transform 0.62s cubic-bezier(0.22, 1, 0.36, 1),
+                visibility 0s linear 0.68s;
+        }
+
+        html.js body.s35.is-entered .stage-view {
+            visibility: hidden;
+            transition: visibility 0s linear 0.7s;
+        }
+
+        /* 朝光：一层很轻的晨光在背景里缓慢起伏，进页时掠过一道斜光 */
+        .dawn-glow {
+            position: absolute;
+            inset: -15%;
+            z-index: 1;
+            pointer-events: none;
+            background:
+                radial-gradient(circle at 28% 18%, rgba(255, 255, 238, 0.55) 0%, rgba(255, 247, 196, 0.22) 24%, transparent 56%),
+                radial-gradient(circle at 76% 80%, rgba(170, 255, 236, 0.26) 0%, transparent 55%);
+            filter: blur(18px);
+            mix-blend-mode: screen;
+            animation: dawnGlow 11s ease-in-out infinite alternate;
+        }
+
+        .dawn-glow::after {
+            content: '';
+            position: absolute;
+            inset: -20%;
+            background: linear-gradient(112deg,
+                    transparent 40%,
+                    rgba(255, 255, 245, 0.24) 50%,
+                    transparent 60%);
+            animation: dawnSheen 4.2s cubic-bezier(0.4, 0, 0.2, 1) 0.2s both;
+        }
+
+        @keyframes dawnGlow {
+            from {
+                opacity: 0.55;
+                transform: translate3d(-2%, 1%, 0) scale(1);
+            }
+
+            to {
+                opacity: 0.9;
+                transform: translate3d(2%, -1.5%, 0) scale(1.04);
+            }
+        }
+
+        @keyframes dawnSheen {
+            from {
+                transform: translate3d(-125%, 0, 0);
+            }
+
+            to {
+                transform: translate3d(125%, 0, 0);
+            }
+        }
+
+        .act {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            align-content: center;
+            padding: 0 7vw;
+        }
+
+        .act-a {
+            z-index: 3;
+        }
+
+        .act-b {
+            z-index: 2;
+            transform: translate3d(0, 22vh, 0);
+            opacity: 0;
+            color: #042a29;
+        }
+
+        /* ---------------- 第一屏：朝光启序 ----------------
+           标题取自官方「朝光启序」单图，按字拆成透明图层：
+           进场时从中间向两侧展开，上滑时四个字再向两侧分开淡出，
+           和 34 的整块上浮模糊是两套不同的动作 */
+        .mark35 {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .zh-row {
+            display: grid;
+            grid-template-columns: 384fr 388fr 366fr 389fr;
+            width: min(86vmax, 88vw);
+            animation: unfoldIn 1.1s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+        }
+
+        .zh-row .ch {
+            display: block;
+            width: 100%;
+            height: auto;
+            transform-origin: 50% 50%;
+        }
+
+        .en-wrap {
+            width: min(52vmax, 53.2vw);
+            margin-top: clamp(2px, 0.4vw, 6px);
+            animation: enIn 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.62s both;
+        }
+
+        .mark35 .en {
+            display: block;
+            width: 100%;
+            height: auto;
+        }
+
+        @keyframes unfoldIn {
+            from {
+                opacity: 0;
+                transform: scale(0.9) translate3d(0, 10px, 0);
+                filter: blur(14px);
+            }
+
+            to {
+                opacity: 1;
+                transform: none;
+                filter: blur(0);
+            }
+        }
+
+        @keyframes enIn {
+            from {
+                opacity: 0;
+                transform: translate3d(0, 12px, 0);
+                filter: blur(6px);
+            }
+
+            to {
+                opacity: 1;
+                transform: none;
+                filter: none;
+            }
+        }
+
+        /* ---------------- 第二屏：更新内容 ---------------- */
+        html.js .updates {
+            transition:
+                filter 0.46s cubic-bezier(0.33, 0, 0.2, 1),
+                transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .updates {
+            width: min(1000px, 100%);
+            padding: clamp(18px, 3vw, 40px) clamp(18px, 3vw, 44px);
+            border-radius: 30px;
+            text-align: left;
+            background: rgba(255, 255, 255, 0.16);
+            border: 1px solid rgba(255, 255, 255, 0.32);
+            box-shadow:
+                0 20px 60px rgba(4, 42, 41, 0.10),
+                inset 0 1px 0 rgba(255, 255, 255, 0.36);
+            -webkit-backdrop-filter: blur(18px) saturate(130%);
+            backdrop-filter: blur(18px) saturate(130%);
+        }
+
+        .updates-head {
+            margin: 0 0 clamp(10px, 2vh, 22px);
+            font-family: 'Harmony', system-ui, sans-serif;
+            font-size: clamp(26px, 3.4vw, 44px);
+            font-weight: 700;
+            line-height: 1.1;
+            letter-spacing: 0.01em;
+            color: #042a29;
+        }
+
+        .updates-list {
+            margin: 0;
+            padding: 0;
+            list-style: none;
+        }
+
+        .updates-list li {
+            display: grid;
+            grid-template-columns: clamp(44px, 5vw, 76px) minmax(0, 1fr);
+            gap: clamp(16px, 2.6vw, 34px);
+            align-items: center;
+            padding: clamp(18px, 2.9vh, 32px) 0;
+            border-top: 1px solid rgba(4, 42, 41, 0.16);
+        }
+
+        .updates-list li:first-child {
+            border-top: 0;
+            padding-top: 0;
+        }
+
+        .idx {
+            font-family: 'HMPro', system-ui, sans-serif;
+            font-size: clamp(26px, 3.2vw, 42px);
+            line-height: 1;
+            color: rgba(4, 42, 41, 0.34);
+        }
+
+        .updates-list h3 {
+            margin: 0;
+            font-family: 'Harmony', system-ui, sans-serif;
+            font-size: clamp(21px, 2.5vw, 31px);
+            font-weight: 700;
+            line-height: 1.25;
+            color: #042a29;
+        }
+
+        html.js body.s35.is-entered .updates {
+            filter: blur(22px);
+            transform: scale(1.06);
+        }
+
+        /* ---------------- 常规版本页 ---------------- */
+        .page {
+            position: relative;
+            z-index: 1;
+            margin-top: -100vh;
+            margin-top: -100svh;
+            padding-top: clamp(20px, 3vh, 34px);
+        }
+
+        .page .version-container {
+            width: 70%;
+            margin: 0 auto 50px;
+        }
+
+        .page .hero-section {
+            padding-top: clamp(12px, 2vh, 24px);
+        }
+
+        body.s35 .ver-num {
+            animation: none;
+        }
+
+        body.s35 .section-card {
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+        }
+
+        @keyframes pageIn {
+            from {
+                opacity: 0;
+                transform: translate3d(0, 24px, 0);
+                filter: blur(14px);
+            }
+
+            to {
+                opacity: 1;
+                transform: none;
+                filter: none;
+            }
+        }
+
+        html.js body.s35.is-entered .page .hero-section,
+        html.js body.s35.is-entered .page .info-row,
+        html.js body.s35.is-entered .page .version-container>.section-card,
+        html.js body.s35.is-entered .page .nav-links {
+            animation: pageIn 0.46s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+        }
+
+        html.js body.s35.is-entered .page .hero-section {
+            animation-delay: 0.22s !important;
+        }
+
+        html.js body.s35.is-entered .page .info-row {
+            animation-delay: 0.27s !important;
+        }
+
+        html.js body.s35.is-entered .page .version-container>.section-card {
+            animation-delay: 0.32s !important;
+        }
+
+        html.js body.s35.is-entered .page .nav-links {
+            animation-delay: 0.36s !important;
+        }
+
+        /* 移动端 */
+        @media (max-width: 768px) {
+            html.js body.s35.is-entered .updates {
+                filter: blur(13px);
+            }
+
+            .act {
+                padding: 0 5vw;
+            }
+
+            .updates {
+                border-radius: 24px;
+                -webkit-backdrop-filter: blur(14px) saturate(125%);
+                backdrop-filter: blur(14px) saturate(125%);
+            }
+
+            .page {
+                padding-top: 18px;
+            }
+
+            .page .version-container {
+                width: 94%;
+            }
+
+            .updates-list li {
+                grid-template-columns: 38px minmax(0, 1fr);
+                gap: 14px;
+            }
+        }
+
+        @media (max-height: 700px) {
+            .updates-list li {
+                padding: 12px 0;
+            }
+
+            .updates-list h3 {
+                margin-bottom: 3px;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+
+            .zh-row,
+            .en-wrap,
+            .stage-scene,
+            .dawn-glow,
+            .dawn-glow::after {
+                animation: none;
+            }
+
+            .dawn-glow {
+                opacity: 0.45;
+            }
+
+            html.js .stage-scene,
+            html.js .updates {
+                transition: none;
+            }
+
+            html.js body.s35.is-entered .updates {
+                filter: none;
+                transform: none;
+            }
+
+            html.js body.s35.is-entered .page .hero-section,
+            html.js body.s35.is-entered .page .info-row,
+            html.js body.s35.is-entered .page .version-container>.section-card,
+            html.js body.s35.is-entered .page .nav-links {
+                animation: none !important;
+            }
+        }
+    </style>
+    <script>document.documentElement.classList.add('js');</script>
+</head>
+
+<body class="s35">
+    <div class="decoration">ByRUDAN OOOInterface</div>
+
+    <div class="stage" id="stage">
+        <div class="stage-view">
+            <div class="stage-scene" id="scene">
+                <div class="dawn-glow" aria-hidden="true"></div>
+
+                <!-- 第一屏：朝光启序 -->
+                <div class="act act-a" id="actA">
+                    <div class="mark35" role="img" aria-label="朝光启序 Dawn Unfolds">
+                        <div class="zh-row">
+                            <img class="ch" data-k="0" src="word-ch1.png" alt="">
+                            <img class="ch" data-k="1" src="word-ch2.png" alt="">
+                            <img class="ch" data-k="2" src="word-ch3.png" alt="">
+                            <img class="ch" data-k="3" src="word-ch4.png" alt="">
+                        </div>
+                        <div class="en-wrap">
+                            <img class="en" src="word-en.png" alt="">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 第二屏：更新内容 -->
+                <div class="act act-b" id="actB">
+                    <div class="updates">
+                        <h2 class="updates-head">更新内容</h2>
+                        <ol class="updates-list">
+                            <li>
+                                <span class="idx">01</span>
+                                <div>
+                                    <h3>时间墙</h3>
+                                </div>
+                            </li>
+                            <li>
+                                <span class="idx">02</span>
+                                <div>
+                                    <h3>高级视觉效果</h3>
+                                </div>
+                            </li>
+                            <li>
+                                <span class="idx">03</span>
+                                <div>
+                                    <h3>OOOMCP 接入</h3>
+                                </div>
+                            </li>
+                            <li>
+                                <span class="idx">04</span>
+                                <div>
+                                    <h3>体验优化</h3>
+                                </div>
+                            </li>
+                        </ol>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 常规版本页 -->
+    <main class="page" id="page">
+        <div class="version-container">
+            <div class="hero-section">
+                <img class="hero-logo" src="../../images/icon35-sm.webp" alt="OOOInterface Logo"
+                    style="width: 128px; height: 128px; border-radius: 30px;">
+                <h1 class="hero-title">OOOInterface 35</h1>
+                <a href="https://github.com/Rudan177/OOOInterface/archive/refs/heads/main.zip"
+                    class="download-btn">点击下载</a>
+            </div>
+
+            <div class="info-row">
+                <div class="section-card" style="--i:1">
+                    <h2>版本信息</h2>
+                    <ul>
+                        <li><strong>版本号：</strong><a href="../../about/about.html">OOOInterface 35</a></li>
+                        <li><strong>发布日期：</strong>2026年12月13日</li>
+                        <li><strong>许可证：</strong>ABCD-26W08A</li>
+                    </ul>
+                </div>
+
+                <div class="section-card" style="--i:2">
+                    <h2>系统要求</h2>
+                    <ul>
+                        <li><strong>浏览器：</strong>Chromium 内核浏览器</li>
+                        <li><strong>存储空间：</strong>至少 20MB 可用空间</li>
+                        <li><strong>网络环境：</strong>能够连通全球互联网</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="section-card" style="--i:3">
+                <h2><span class="ver-num">5.4:35</span> 版本更新</h2>
+
+                <div class="changelog-item">
+                    <h3>新增功能</h3>
+                    <ol>
+                        <li>新增全新时间墙功能</li>
+                        <li>增强高级视觉效果</li>
+                        <li>新增 OOOMCP接入</li>
+                    </ol>
+                </div>
+
+                <div class="changelog-item">
+                    <h3>体验优化</h3>
+                    <ol>
+                        <li>修复了一些已知问题</li>
+                    </ol>
+                </div>
+            </div>
+
+            <nav class="nav-links">
+                <a href="../../index.html">返回首页</a>
+                <a href="../../about/about.html">历史版本</a>
+            </nav>
+        </div>
+
+        <footer class="footer">
+            <p>© 2026 ByRUDAN 保留所有权利。</p>
+            <p>许可证：ABCD-26W08A</p>
+        </footer>
+    </main>
+
+    <!-- core/script.js 依赖这个节点，保留但隐藏 -->
+    <button class="float-btn" id="floatBtn">
+        <svg class="icon-back-top" xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960"
+            width="24px" fill="currentColor">
+            <path d="M160-760v-80h640v80H160Zm280 640v-408L336-424l-56-56 200-200 200 200-56 56-104-104v408h-80Z" />
+        </svg>
+        <span class="theme-icons">
+            <svg class="icon-theme-logo" xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960"
+                width="24px" fill="currentColor">
+                <path
+                    d="M324-111.5Q251-143 197-197t-85.5-127Q80-397 80-480t31.5-156Q143-709 197-763t127-85.5Q397-880 480-880t156 31.5Q709-817 763-763t85.5 127Q880-563 880-480t-31.5 156Q817-251 763-197t-127 85.5Q563-80 480-80t-156-31.5ZM520-163q119-15 199.5-104.5T800-480q0-123-80.5-212.5T520-797v634Z" />
+            </svg>
+            <svg class="icon-lock" xmlns="http://www.w3.org/2000/svg" height="12px" viewBox="0 -960 960 960"
+                width="12px" fill="#ff4444" style="display: none;">
+                <path
+                    d="M240-80q-33 0-56.5-23.5T160-160v-400q0-33 23.5-56.5T240-640h40v-80q0-83 58.5-141.5T480-920q83 0 141.5 58.5T680-720v80h40q33 0 56.5 23.5T800-560v400q0 33-23.5 56.5T720-80H240Zm0-80h480v-400H240v400Zm240-120q33 0 56.5-23.5T560-360q0-33-23.5-56.5T480-440q-33 0-56.5 23.5T400-360q0 33 23.5 56.5T480-280ZM360-640h240v-80q0-50-35-85t-85-35q-50 0-85 35t-35 85v80ZM240-160v-400 400Z" />
+            </svg>
+        </span>
+    </button>
+
+    <script src="../core/script.js"></script>
+    <script>
+        (function () {
+            var stage = document.getElementById('stage');
+            var page = document.getElementById('page');
+            var scene = document.getElementById('scene');
+            var chs = [].slice.call(scene.querySelectorAll('.zh-row .ch'));
+            var enLine = scene.querySelector('.mark35 .en');
+            var actB = scene.querySelector('.act-b');
+            var body = document.body;
+
+            var vh = 1;
+            /* 三站：海报顶 / 更新内容顶 / 版本页铺满 */
+            var edge1 = 1;
+            var edge2 = 1e9;
+            var pageTop = 1e9;
+
+            var ticking = false;
+            var lastY = -1;
+            var entered = false;
+
+            function clamp(v, a, b) {
+                return v < a ? a : (v > b ? b : v);
+            }
+
+            function measure() {
+                vh = window.innerHeight || 1;
+                if (!stage.offsetHeight) return;
+
+                edge1 = Math.round(vh);
+
+                var maxScroll = stage.offsetHeight - vh * 2 + (page ? (page.offsetHeight || 0) : 0);
+
+                pageTop = stage.offsetHeight - vh;
+                edge2 = Math.round(Math.min(pageTop, maxScroll - 8));
+            }
+
+            /* 值没变就不写，第二站之后 p1 到底，这里的写入降为 0 */
+            var memo = {};
+
+            function apply(el, prop, key, val) {
+                if (memo[key] === val) return;
+                memo[key] = val;
+                el.style[prop] = val;
+            }
+
+            /* 朝光启序：上滑时四字向两侧分开淡出，英文行上移淡出 */
+            function paintMark(p1) {
+                var lp = clamp(p1 / 0.72, 0, 1);
+                var e = lp * lp * (3 - 2 * lp);
+
+                if (lp <= 0.004) {
+                    for (var z = 0; z < chs.length; z++) {
+                        apply(chs[z], 'transform', 'cT' + z, '');
+                        apply(chs[z], 'opacity', 'cO' + z, '');
+                        apply(chs[z], 'filter', 'cF' + z, '');
+                    }
+                    apply(enLine, 'transform', 'eT', '');
+                    apply(enLine, 'opacity', 'eO', '');
+                    apply(enLine, 'filter', 'eF', '');
+                    return;
+                }
+
+                var mobile = window.innerWidth <= 768;
+                var spread = window.innerWidth * (mobile ? 0.16 : 0.12);
+                var lift = vh * (mobile ? 0.03 : 0.05);
+                var op = 1 - clamp((lp - 0.25) / 0.6, 0, 1);
+                var eop = 1 - clamp((lp - 0.15) / 0.55, 0, 1);
+                var bf = Math.round(e * (mobile ? 4 : 6) * 2) / 2;
+                var filt = bf > 0 ? 'blur(' + bf + 'px)' : '';
+
+                for (var i = 0; i < chs.length; i++) {
+                    var dx = (i - 1.5) * e * spread;
+                    apply(chs[i], 'transform', 'cT' + i,
+                        'translate3d(' + dx.toFixed(1) + 'px,' + (-e * lift).toFixed(1) + 'px,0)');
+                    apply(chs[i], 'opacity', 'cO' + i, op.toFixed(2));
+                    apply(chs[i], 'filter', 'cF' + i, filt);
+                }
+
+                apply(enLine, 'transform', 'eT',
+                    'translate3d(0,' + (-e * lift * 1.4).toFixed(1) + 'px,0)');
+                apply(enLine, 'opacity', 'eO', eop.toFixed(2));
+                apply(enLine, 'filter', 'eF', filt);
+            }
+
+            function paint(y) {
+                if (y === lastY) return;
+                lastY = y;
+
+                var p1 = clamp(y / edge1, 0, 1);
+
+                /* 更新列表：前半屏推上来，到位后完全静止 */
+                var inP = clamp((p1 - 0.5) / 0.5, 0, 1);
+                var by = Math.round((1 - inP) * 220) / 10;
+                var bo = Math.round(inP * 200) / 200;
+
+                var bb = Math.round((1 - inP) * 8 * 2) / 2;
+                apply(actB, 'transform', 'bT', 'translate3d(0,' + by + 'vh,0)');
+                apply(actB, 'opacity', 'bO', String(bo));
+                apply(actB, 'filter', 'bF', bb > 0 ? 'blur(' + bb + 'px)' : '');
+
+                paintMark(p1);
+            }
+
+            function setEntered(on) {
+                if (entered === on) return;
+                entered = on;
+                body.classList.toggle('is-entered', on);
+            }
+
+            var entering = false;
+
+            function syncEnter(y) {
+                if (entering && y >= edge2 - 6) entering = false;
+
+                if (!entered) {
+                    if (y < edge2 - 2) return;
+                    setEntered(true);
+                } else if (y < edge2 - 72 && !entering) {
+                    setEntered(false);
+                }
+            }
+
+            /* 一次手势 = 一层，手势一识别就拦住，落点只取相邻的下一站 */
+            var locked = false;
+            var unlockTimer = 0;
+            var tweenId = 0;
+
+            function stopTween() {
+                if (tweenId) {
+                    window.cancelAnimationFrame(tweenId);
+                    tweenId = 0;
+                }
+            }
+
+            function goTo(target) {
+                var from = window.pageYOffset;
+                var dist = target - from;
+                if (Math.abs(dist) < 1) return;
+
+                stopTween();
+
+                if (target > edge1) {
+                    entering = true;
+                    setEntered(true);
+                } else {
+                    entering = false;
+                    setEntered(false);
+                }
+
+                var dur = Math.min(360, 200 + Math.abs(dist) * 0.2);
+                var t0 = 0;
+
+                function step(ts) {
+                    if (!t0) t0 = ts;
+
+                    var p = (ts - t0) / dur;
+                    if (p > 1) p = 1;
+
+                    var e = 1 - Math.pow(1 - p, 3);
+                    var v = from + dist * e;
+
+                    window.scrollTo(0, v);
+                    paint(v);
+                    syncEnter(v);
+
+                    if (p < 1) {
+                        tweenId = window.requestAnimationFrame(step);
+                    } else {
+                        tweenId = 0;
+                        lastY = -1;
+                        paint(window.pageYOffset);
+                        syncEnter(window.pageYOffset);
+                    }
+                }
+
+                tweenId = window.requestAnimationFrame(step);
+            }
+
+            function inStage() {
+                if (edge2 > 1e8) return false;
+                return window.pageYOffset < edge2 - 1;
+            }
+
+            function atPageTop() {
+                if (edge2 > 1e8) return false;
+                return window.pageYOffset <= edge2 + 2;
+            }
+
+            function nextStop(dirn) {
+                var y = window.pageYOffset;
+                if (dirn > 0) return y < edge1 - 4 ? edge1 : edge2;
+                return y > edge1 + 4 ? edge1 : 0;
+            }
+
+            function holdLock() {
+                clearTimeout(unlockTimer);
+                unlockTimer = window.setTimeout(function () {
+                    locked = false;
+                }, 200);
+            }
+
+            function onScroll() {
+                if (ticking) return;
+                ticking = true;
+                window.requestAnimationFrame(function () {
+                    ticking = false;
+                    var y = window.pageYOffset;
+                    paint(y);
+                    syncEnter(y);
+                });
+            }
+
+            window.addEventListener('scroll', onScroll, { passive: true });
+
+            /* ---------------- 滚轮 / 触控板 ---------------- */
+            window.addEventListener('wheel', function (e) {
+                if (Math.abs(e.deltaY) < 1) return;
+                if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+
+                var down = e.deltaY > 0;
+
+                if (!inStage()) {
+                    if (down) return;
+                    if (!atPageTop()) return;
+
+                    e.preventDefault();
+                    if (locked) {
+                        holdLock();
+                        return;
+                    }
+                    locked = true;
+                    holdLock();
+                    goTo(nextStop(-1));
+                    return;
+                }
+
+                e.preventDefault();
+
+                if (locked) {
+                    holdLock();
+                    return;
+                }
+
+                locked = true;
+                holdLock();
+                goTo(nextStop(down ? 1 : -1));
+            }, { passive: false });
+
+            /* ---------------- 触屏 ---------------- */
+            var touchOn = false;
+            var gestureUsed = false;
+            var tStartY = 0;
+            var tStartX = 0;
+
+            window.addEventListener('touchstart', function (e) {
+                if (e.touches.length !== 1) {
+                    touchOn = false;
+                    return;
+                }
+
+                tStartY = e.touches[0].clientY;
+                tStartX = e.touches[0].clientX;
+                gestureUsed = false;
+
+                if (!inStage()) {
+                    touchOn = false;
+                    return;
+                }
+
+                touchOn = true;
+                e.preventDefault();
+            }, { passive: false });
+
+            window.addEventListener('touchmove', function (e) {
+                if (e.touches.length !== 1) return;
+
+                if (!touchOn) {
+                    if (gestureUsed) return;
+                    if (!atPageTop()) return;
+
+                    var dy0 = tStartY - e.touches[0].clientY;
+                    var dx0 = tStartX - e.touches[0].clientX;
+                    if (Math.abs(dy0) <= Math.abs(dx0)) return;
+                    if (dy0 > -18) return;
+
+                    gestureUsed = true;
+                    touchOn = true;
+                    e.preventDefault();
+                    goTo(nextStop(-1));
+                    return;
+                }
+
+                e.preventDefault();
+
+                if (gestureUsed) return;
+
+                var dy = tStartY - e.touches[0].clientY;
+                var dx = tStartX - e.touches[0].clientX;
+                if (Math.abs(dy) <= Math.abs(dx)) return;
+                if (Math.abs(dy) < 16) return;
+
+                gestureUsed = true;
+                goTo(nextStop(dy > 0 ? 1 : -1));
+            }, { passive: false });
+
+            window.addEventListener('touchend', function () {
+                touchOn = false;
+                holdLock();
+            }, { passive: true });
+
+            window.addEventListener('touchcancel', function () {
+                touchOn = false;
+                holdLock();
+            }, { passive: true });
+
+            /* ---------------- 键盘 ---------------- */
+            window.addEventListener('keydown', function (e) {
+                if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+
+                var k = e.key;
+                var dirn = 0;
+
+                if (k === 'ArrowDown' || k === 'PageDown' || k === ' ' || k === 'Spacebar') dirn = 1;
+                else if (k === 'ArrowUp' || k === 'PageUp') dirn = -1;
+                else return;
+
+                if (!inStage()) {
+                    if (dirn > 0 || !atPageTop()) return;
+                    e.preventDefault();
+                    if (locked) return;
+                    locked = true;
+                    holdLock();
+                    goTo(nextStop(-1));
+                    return;
+                }
+
+                e.preventDefault();
+                if (locked) return;
+
+                locked = true;
+                holdLock();
+                goTo(nextStop(dirn));
+            });
+
+            function onResize() {
+                measure();
+                lastY = -1;
+                var y = window.pageYOffset;
+                paint(y);
+                syncEnter(y);
+            }
+
+            measure();
+            paint(window.pageYOffset);
+            syncEnter(window.pageYOffset);
+
+            window.addEventListener('resize', onResize);
+            window.addEventListener('load', function () {
+                onResize();
+                window.setTimeout(onResize, 300);
+            });
+        })();
+    </script>
+</body>
+
+</html>

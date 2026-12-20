@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OOOInterface 一周年纪念 · ByRUDAN</title>
+<meta name="description" content="OOOInterface 一周年纪念 —— 按时间顺序编号的 46 帧影像，与一路相伴的你。">
+<link rel="preload" href="assets/fonts/RUDAN.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="assets/fonts/HarmonyOS_SansSC.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 背景装饰字（水印） -->
+<div class="decoration">OOOInterface · ByRUDAN</div>
+
+<audio id="bgm" loop preload="auto">
+  <source src="assets/1stOFO5.mp3" type="audio/mpeg">
+</audio>
+
+<!-- 封面：海报轮播 -->
+<header class="hero" id="top">
+  <div class="hero-slides" id="heroSlides">
+    <img src="gallery/22.png" alt="">
+    <img src="gallery/34.png" alt="">
+    <img src="gallery/44.png" alt="">
+    <img src="gallery/45.jpg" alt="">
+    <img src="gallery/08.png" alt="">
+  </div>
+  <div class="hero-scrim"></div>
+  <div class="hero-copy">
+    <h1 class="hero-title">OOOInterface</h1>
+    <p class="hero-subtitle">Expressive发布一周年</p>
+  </div>
+  <button class="hero-scroll" id="showStart" aria-label="播放幻灯片">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v13m0 0l-6-6m6 6l6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+</header>
+
+<!-- 纪念幻灯片：与视频同节奏、同音乐 -->
+<section class="show" id="show" aria-label="纪念幻灯片">
+  <div class="show-top">
+    <span class="show-label">VERSION HISTORY</span>
+    <div class="show-controls">
+      <button class="show-ctrl" id="showPause" aria-label="暂停或继续">
+        <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3v14H7zm7 0h3v14h-3z" fill="currentColor"/></svg>
+        <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>
+      </button>
+      <button class="show-ctrl" id="showExit" aria-label="退出幻灯片">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="show-stage" id="showStage">
+    <div class="show-media" id="showMedia">
+      <img id="showImg" alt="">
+      <video id="showVideo" muted playsinline webkit-playsinline preload="auto"></video>
+      <img class="show-scrim" id="showScrim" src="assets/scrim_overlay.png" alt="">
+    </div>
+    <div class="show-tl" id="showTL">
+      <img id="showTLImg" src="assets/end_timeline.png" alt="">
+      <img id="showTLMask" src="assets/end_mask.png" alt="">
+    </div>
+    <img class="show-logo" id="showLogo" alt="">
+    <div class="show-side">VERSION HISTORY</div>
+    <div class="show-text" id="showText">
+      <div class="show-date" id="showDate"></div>
+      <div class="show-title" id="showTitle"></div>
+      <div class="show-second" id="showSecond"></div>
+    </div>
+    <div class="show-page" id="showPage"></div>
+  </div>
+  <div class="show-progress"><i id="showProgress"></i></div>
+</section>
+
+<!-- 影像档案 -->
+<main class="content" id="gallery" hidden>
+  <h1 class="section-title">影像档案馆</h1>
+  <div class="filters" id="filters">
+    <button class="active" data-filter="all">全部</button>
+    <button data-filter="poster">海报 / 视觉</button>
+    <button data-filter="ui">界面 / 截图</button>
+    <button data-filter="video">影像</button>
+  </div>
+  <div class="gallery" id="grid"></div>
+</main>
+
+<!-- 落款 -->
+<section class="ending">
+  <img src="assets/logo_byrudan.png" alt="ByRUDAN">
+</section>
+
+<!-- 图片放大（带动画） -->
+<div id="lb" role="dialog" aria-label="图片预览">
+  <button id="lb-close" aria-label="关闭">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
+  <button class="lb-btn" id="lb-prev" aria-label="上一张">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <div class="lb-stage" id="lbStage">
+    <img id="lb-media" alt="">
+    <video id="lb-video" preload="auto" playsinline webkit-playsinline controls></video>
+    <button class="lb-play" id="lb-play" aria-label="播放视频">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>
+    </button>
+    <div id="lb-verr" class="lb-verr" hidden></div>
+    <div id="lb-cap"></div>
+  </div>
+  <button class="lb-btn" id="lb-next" aria-label="下一张">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+</div>
+
+<script>
+/* ---- 素材元数据（与原编号一致） ---- */
+const galleryMeta = {
+ 1:['2025','Material Interface 4.0 Beta','poster'],
+ 2:['2025','Material Interface 界面','ui'],
+ 3:['2025.11.01','MI5 Express 首测招募','poster'],
+ 4:['2025.11.08','旷世名图 OOO','poster'],
+ 5:['2025.11.24','界面截图','ui'],
+ 6:['2025.12.12','界面截图','ui'],
+ 7:['2025.12.12','界面截图','ui'],
+ 8:['2025.12.31','Material Interface Express 正式版','poster'],
+ 9:['2026.01.02','影像片段一','video'],
+ 10:['2026.01.18','界面截图','ui'],
+ 11:['2026.01.29','界面截图','ui'],
+ 12:['2026.01.30','ByRUDAN 公告上线','ui'],
+ 13:['2026.01.31','界面截图','ui'],
+ 14:['2026.02.09','OOOInterface 5.1 预告','poster'],
+ 15:['2026.02.09','5.1 相关截图','ui'],
+ 16:['2026.02.21','关于增强功能的手记','ui'],
+ 17:['2026.02.24','设置与偏好面板','ui'],
+ 18:['2026.02.26','InterfacePro 体系','ui'],
+ 19:['2026.03.15','ByRUDAN 品牌页','ui'],
+ 20:['2026.05.03','加入 Civilized Language 联盟','poster'],
+ 21:['2026.05.16','影像片段二','video'],
+ 22:['2026.06.18','LTS 5.2 现已发布','poster'],
+ 23:['2026.06.18','OOOInterface 5.2 欢迎页','ui'],
+ 24:['2026.07.03','OOOInterface 26 · 流动计划','poster'],
+ 25:['2026.07.07','26 · 99 小时无任何错误','poster'],
+ 26:['2026.07.10','OOOInterface 27','poster'],
+ 27:['2026.07.17','OOOInterface 28','poster'],
+ 28:['2026.07.24','主题资源文档规范','ui'],
+ 29:['2026.07.26','洛水天依主题','ui'],
+ 30:['2026.07.26','Minecraft 主题','ui'],
+ 31:['2026.07.29','经典主题','ui'],
+ 32:['2026.07.30','OOOInterface 29 · 为己而为','poster'],
+ 33:['2026.08.04','OOOInterface 易升','ui'],
+ 34:['2026.08.09','一周年特别活动','poster'],
+ 35:['2026.08.09','OOOInterface LTS 5.3','poster'],
+ 36:['2026.08.21','小组件功能','ui'],
+ 37:['2026.08.27','补丁下载引导','ui'],
+ 38:['2026.08.30','OOOInterface 31','poster'],
+ 39:['2026.09.27','OOOInterface 32 · 盎然气生','poster'],
+ 40:['2026.12.05','Concert Play 曲库','ui'],
+ 41:['2026.10.02','Try OOOInterface 在线体验','ui'],
+ 42:['2026.10.03','在线体验界面','ui'],
+ 43:['2026.10.25','OOOInterface 33 · Ulti Perf','poster'],
+ 44:['2026.11.02','Concert Play 上线五十天','poster'],
+ 45:['2026.11.22','OOOInterface 34 · 聚散星帆','poster'],
+ 46:['2026.11.22','OOOInterface 35 · 新标签页','ui']
+};
+const extOf = n => ({1:'jpg',2:'jpg',3:'jpg',4:'jpg',16:'jpg',23:'jpg',24:'jpg',26:'jpg',27:'jpg',32:'jpg',35:'jpg',38:'jpg',39:'jpg',43:'jpg',45:'jpg'}[n]||'png');
+const isVideo = n => (n===9||n===21);
+const srcOf = n => `gallery/${String(n).padStart(2,'0')}.${isVideo(n)?'mp4':extOf(n)}`;
+const thumbOf = n => isVideo(n) ? `gallery/${String(n).padStart(2,'0')}.jpg` : srcOf(n);
+const webmOf = n => `gallery/${String(n).padStart(2,'0')}.webm`;
+
+/* ---- 封面轮播 ---- */
+const slides=[...document.querySelectorAll('#heroSlides img')];
+let si=0;
+setInterval(()=>{
+  slides[si].classList.remove('on');
+  si=(si+1)%slides.length;
+  slides[si].classList.add('on');
+},3200);
+slides[0].classList.add('on');
+
+/* ---- 影像档案 ---- */
+const items=[];
+for(let n=1;n<=46;n++){
+  const [d,t,cat]=galleryMeta[n];
+  items.push({n,d,t,cat,src:srcOf(n),thumb:thumbOf(n),webm:isVideo(n)?webmOf(n):null,video:isVideo(n)});
+}
+const grid=document.getElementById('grid');
+function renderGrid(filter='all'){
+  grid.innerHTML=items.filter(x=>filter==='all'||x.cat===filter).map(x=>`
+    <div class="g-item" data-n="${x.n}">
+      <img src="${x.thumb}" alt="${x.t}" loading="lazy">
+      <span class="badge">${String(x.n).padStart(2,'0')}</span>
+      ${x.video?'<span class="play">▶</span>':''}
+      <div class="g-cap"><span>${x.d}</span><b>${x.t}</b></div>
+    </div>`).join('');
+  grid.querySelectorAll('.g-item').forEach(el=>el.addEventListener('click',()=>openLb(+el.dataset.n,el.querySelector('img'))));
+}
+renderGrid();
+document.querySelectorAll('#filters button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#filters button').forEach(x=>x.classList.remove('active'));
+  b.classList.add('active');renderGrid(b.dataset.filter);
+}));
+
+/* ---- 背景音乐（仅幻灯片使用） ---- */
+const bgm=document.getElementById('bgm');
+
+/* ---- 放大预览：从被点缩略图连续展开 / 原路收回 ---- */
+const lb=document.getElementById('lb'),lbStage=document.getElementById('lbStage'),
+      lbMedia=document.getElementById('lb-media'),lbVideo=document.getElementById('lb-video'),
+      lbPlay=document.getElementById('lb-play'),lbCap=document.getElementById('lb-cap');
+let lbIndex=0,lbList=[],lbBusy=false,loadToken=0;
+
+const qsThumb=n=>document.querySelector(`.g-item[data-n="${n}"] img`);
+const rectOf=el=>{const r=el.getBoundingClientRect();return{left:r.left,top:r.top,width:r.width,height:r.height}};
+const raf2=()=>Promise.race([
+  new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))),
+  new Promise(r=>setTimeout(r,80))
+]);
+const animDone=(anim,ms=900)=>Promise.race([
+  anim.finished.catch(()=>{}),
+  new Promise(r=>setTimeout(r,ms))
+]);
+const keyRect=(r,radius)=>({left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px',borderRadius:radius});
+
+function fitRect(w,h){
+  const padX=innerWidth<768?18:100;
+  const top=innerWidth<768?64:78;
+  const bottom=innerWidth<768?118:136;
+  const maxW=Math.max(120,innerWidth-padX*2);
+  const maxH=Math.max(120,innerHeight-top-bottom);
+  const s=Math.min(maxW/w,maxH/h);
+  const width=Math.max(80,Math.round(w*s));
+  const height=Math.max(80,Math.round(h*s));
+  return {left:Math.round((innerWidth-width)/2),top:Math.round(top+(maxH-height)/2),width,height};
+}
+function preload(src){
+  return new Promise(res=>{
+    const im=new Image();
+    im.onload=im.onerror=()=>res(im);
+    im.src=src;
+    if(im.complete)res(im);
+  });
+}
+function centerThumb(n){
+  const el=qsThumb(n);
+  if(!el)return null;
+  try{el.scrollIntoView({block:'center',behavior:'instant'})}
+  catch(e){el.scrollIntoView({block:'center'})}
+  return el;
+}
+function makeGhost(src,rect){
+  const g=document.createElement('img');
+  g.className='lb-ghost';g.src=src;
+  g.style.left=rect.left+'px';g.style.top=rect.top+'px';
+  g.style.width=rect.width+'px';g.style.height=rect.height+'px';
+  document.body.appendChild(g);
+  return g;
+}
+function visibleEl(){return lbVideo.style.display==='block'?lbVideo:lbMedia}
+
+/* ---- 视频源解析：Blob 优先，绕过预览服务器不支持 Range 的问题 ---- */
+const videoBlobCache = new Map();
+async function toPlayableSrc(url){
+  if(videoBlobCache.has(url)) return videoBlobCache.get(url);
+  // 优先 fetch 成 blob（不依赖 HTTP Range），失败再退回原始 URL
+  try{
+    if(typeof fetch==='function'){
+      const r=await fetch(url,{cache:'force-cache'});
+      if(r.ok){
+        const b=await r.blob();
+        if(b.size>0){
+          const u=URL.createObjectURL(b);
+          videoBlobCache.set(url,u);
+          return u;
+        }
+      }
+    }
+  }catch(e){}
+  videoBlobCache.set(url,url);
+  return url;
+}
+function pickVideoCandidates(x){
+  const cand=[];
+  const v=document.createElement('video');
+  const canMp4=v.canPlayType('video/mp4; codecs="avc1.42E01E"');
+  const canWebm=v.canPlayType('video/webm; codecs="vp9"')||v.canPlayType('video/webm; codecs="vp8"');
+  // 优先选浏览器声明支持的容器；都没声明就两个都试
+  if(canMp4)cand.push({url:x.src,type:'video/mp4'});
+  if(canWebm&&x.webm)cand.push({url:x.webm,type:'video/webm'});
+  if(!cand.length){cand.push({url:x.src,type:'video/mp4'});if(x.webm)cand.push({url:x.webm,type:'video/webm'});}
+  return cand;
+}
+
+let videoObjUrl=null;
+let suppressVideoError=false;
+function releaseVideoUrl(){
+  if(videoObjUrl&&videoObjUrl.startsWith('blob:'))URL.revokeObjectURL(videoObjUrl);
+  videoObjUrl=null;
+}
+
+function showVideoError(x){
+  lbStage.classList.add('video-active','video-error');
+  lbStage.classList.remove('playing');
+  const err=document.getElementById('lb-verr');
+  if(err){
+    err.hidden=false;
+    err.innerHTML=`<p>视频无法在当前环境播放</p>
+      <div class="verr-links">
+        <a href="#" id="lb-retry">重试播放</a>
+        <a href="${x.src}" target="_blank" rel="noopener">打开视频文件</a>
+      </div>`;
+    const retry=err.querySelector('#lb-retry');
+    if(retry)retry.addEventListener('click',e=>{
+      e.preventDefault();
+      const token=++loadToken;
+      loadVideoInto(x,token).then(ok=>{
+        if(ok&&token===loadToken){
+          const p=lbVideo.play();if(p&&p.catch)p.catch(()=>{});
+        }
+      });
+    });
+  }
+}
+
+async function loadVideoInto(x,token){
+  const err=document.getElementById('lb-verr');
+  if(err){err.hidden=true;err.innerHTML='';}
+  lbStage.classList.remove('video-error');
+  suppressVideoError=true;
+  try{
+    const cands=pickVideoCandidates(x);
+    for(const c of cands){
+      if(token!==loadToken)return false;
+      const src=await toPlayableSrc(c.url);
+      if(token!==loadToken){
+        if(src.startsWith('blob:'))URL.revokeObjectURL(src);
+        return false;
+      }
+      releaseVideoUrl();
+      videoObjUrl=src;
+      const ok=await new Promise(res=>{
+        let done=false;
+        const ok2=()=>{if(done)return;done=true;cleanup();res(true)};
+        const bad=()=>{if(done)return;done=true;cleanup();res(false)};
+        const cleanup=()=>{
+          lbVideo.removeEventListener('loadeddata',ok2);
+          lbVideo.removeEventListener('canplay',ok2);
+          lbVideo.removeEventListener('error',bad);
+          clearTimeout(timer);
+        };
+        const timer=setTimeout(bad,6000);
+        lbVideo.addEventListener('loadeddata',ok2);
+        lbVideo.addEventListener('canplay',ok2);
+        lbVideo.addEventListener('error',bad);
+        lbVideo.style.display='block';
+        lbVideo.poster=x.thumb;
+        lbVideo.src=src;
+        try{lbVideo.load()}catch(e){bad();}
+      });
+      if(token!==loadToken)return false;
+      if(ok&&lbVideo.readyState>=2&&!lbVideo.error)return true;
+    }
+    showVideoError(x);
+    return true;
+  }finally{
+    suppressVideoError=false;
+  }
+}
+
+async function setContent(x,token){
+  const im=await preload(x.thumb||x.src);
+  if(token!==loadToken)return false;
+  const w=im.naturalWidth||1600,h=im.naturalHeight||1200;
+  const t=fitRect(w,h);
+  lbCap.innerHTML=`<b>${String(x.n).padStart(2,'0')} · ${x.t}</b><br>${x.d}`;
+  lbVideo.pause();
+  lbStage.classList.remove('video-active','playing','video-error');
+  if(x.video){
+    lbMedia.style.display='none';
+    lbVideo.style.width=t.width+'px';lbVideo.style.height=t.height+'px';
+    lbStage.classList.add('video-active');
+    const ok=await loadVideoInto(x,token);
+    if(!ok)return false;
+    // 尽早尝试播放，尽量保留点击手势；失败则由 .lb-play 按钮兜底
+    const p=lbVideo.play();if(p&&p.catch)p.catch(()=>{});
+  }else{
+    lbVideo.style.display='none';
+    lbVideo.removeAttribute('src');
+    try{lbVideo.load()}catch(e){}
+    lbMedia.style.display='block';
+    lbMedia.src=x.src;
+    lbMedia.style.width=t.width+'px';lbMedia.style.height=t.height+'px';
+  }
+  return true;
+}
+async function openLb(n,thumbEl){
+  if(lbBusy)return;
+  lbBusy=true;
+  const token=++loadToken;
+  try{
+    const filter=document.querySelector('#filters .active').dataset.filter;
+    lbList=items.filter(x=>filter==='all'||x.cat===filter);
+    lbIndex=Math.max(0,lbList.findIndex(x=>x.n===n));
+    const x=lbList[lbIndex];
+    const from=rectOf(thumbEl||qsThumb(n)||document.body);
+    lbStage.classList.add('is-hidden');
+    lb.classList.add('open');
+    document.body.classList.add('lb-open');
+    if(!await setContent(x,token))return;
+    const to=rectOf(visibleEl());
+    const ghost=makeGhost(x.thumb,from);
+    await raf2();
+    const moving=ghost.animate([keyRect(from,'16px'),keyRect(to,'18px')],{
+      duration:620,easing:'cubic-bezier(.2,.78,.2,1)',fill:'forwards'
+    });
+    const fading=ghost.animate([{opacity:1},{opacity:0}],{
+      duration:220,delay:400,fill:'forwards'
+    });
+    setTimeout(()=>{if(token===loadToken)lbStage.classList.remove('is-hidden')},400);
+    await Promise.all([animDone(moving,760),animDone(fading,720)]);
+    ghost.remove();
+    lbStage.classList.remove('is-hidden');
+    if(x.video)lbVideo.play().catch(()=>{});
+  }finally{if(token===loadToken)lbBusy=false}
+}
+async function stepLb(dir){
+  if(lbBusy||!lbList.length)return;
+  lbBusy=true;
+  const token=++loadToken;
+  try{
+    const old=lbList[lbIndex];
+    const from=rectOf(visibleEl());
+    const out=makeGhost(old.thumb,from);
+    const outAnim=out.animate([
+      {...keyRect(from,'18px'),transform:'translateX(0) scale(1)',opacity:.95},
+      {...keyRect(from,'18px'),transform:`translateX(${-dir*86}px) scale(.94)`,opacity:0}
+    ],{duration:380,easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'});
+    lbIndex=(lbIndex+dir+lbList.length)%lbList.length;
+    const x=lbList[lbIndex];
+    centerThumb(x.n);
+    lbStage.classList.add('is-hidden');
+    if(!await setContent(x,token))return;
+    await raf2();
+    const inAnim=lbStage.animate([
+      {opacity:0,transform:`translateX(${dir*70}px) scale(.96)`},
+      {opacity:1,transform:'translateX(0) scale(1)'}
+    ],{duration:400,easing:'cubic-bezier(.2,.78,.2,1)',fill:'forwards'});
+    lbStage.classList.remove('is-hidden');
+    await Promise.all([animDone(outAnim,520),animDone(inAnim,540)]);
+    inAnim.cancel();
+    out.remove();
+    if(x.video)lbVideo.play().catch(()=>{});
+  }finally{if(token===loadToken)lbBusy=false}
+}
+async function closeLb(){
+  if(!lb.classList.contains('open')||lbBusy)return;
+  lbBusy=true;
+  const token=++loadToken;
+  try{
+    const x=lbList[lbIndex];
+    const thumb=centerThumb(x.n);
+    await raf2();
+    const from=rectOf(visibleEl());
+    const to=thumb?rectOf(thumb):from;
+    lbVideo.pause();
+    const ghost=makeGhost(x.thumb,from);
+    const moving=ghost.animate([keyRect(from,'18px'),keyRect(to,'16px')],{
+      duration:540,easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'
+    });
+    lbStage.classList.add('is-hidden');
+    lb.classList.remove('open');
+    await animDone(moving,680);
+    ghost.remove();
+    lbMedia.removeAttribute('src');lbVideo.removeAttribute('src');lbCap.innerHTML='';
+    try{lbVideo.load()}catch(e){}
+    releaseVideoUrl();
+    lbStage.classList.remove('video-active','playing','video-error');
+    document.body.classList.remove('lb-open');
+  }finally{lbBusy=false}
+}
+document.getElementById('lb-close').onclick=closeLb;
+document.getElementById('lb-prev').onclick=()=>stepLb(-1);
+document.getElementById('lb-next').onclick=()=>stepLb(1);
+lbPlay.addEventListener('click',e=>{e.stopPropagation();
+  if(lbStage.classList.contains('video-error')){
+    // 错误态下点按钮=重试
+    const x=lbList[lbIndex];
+    if(x&&x.video){
+      const token=++loadToken;
+      loadVideoInto(x,token).then(ok=>{
+        if(ok&&token===loadToken){
+          const p=lbVideo.play();if(p&&p.catch)p.catch(()=>{});
+        }
+      });
+    }
+    return;
+  }
+  const p=lbVideo.play();if(p&&p.catch)p.catch(()=>{});
+});
+['play','playing'].forEach(ev=>lbVideo.addEventListener(ev,()=>lbStage.classList.add('playing')));
+['pause','ended','waiting','emptied'].forEach(ev=>lbVideo.addEventListener(ev,()=>lbStage.classList.remove('playing')));
+lbVideo.addEventListener('error',()=>{
+  if(suppressVideoError)return;
+  const x=lbList[lbIndex];
+  if(x&&x.video&&lbVideo.error)showVideoError(x);
+});
+lbVideo.addEventListener('click',e=>{e.stopPropagation();
+  if(lbVideo.paused){const p=lbVideo.play();if(p&&p.catch)p.catch(()=>{});}else lbVideo.pause();
+});
+lb.addEventListener('click',e=>{if(e.target===lb)closeLb()});
+document.addEventListener('keydown',e=>{if(!lb.classList.contains('open'))return;
+  if(e.key==='Escape')closeLb();
+  if(e.key==='ArrowLeft')document.getElementById('lb-prev').click();
+  if(e.key==='ArrowRight')document.getElementById('lb-next').click();});
+</script>
+<script src="slideshow-data.js"></script>
+<script src="slideshow.js"></script>
+</body>
+</html>
