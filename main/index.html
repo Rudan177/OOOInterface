@@ -5,34 +5,92 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OOOInterface</title>
+    <!-- font-loader.js 必须排在这几条 <link rel=stylesheet> 前面：
+         经典脚本执行前会等所有在途样式表，排在后面就得先等本地的 styles.css 加载完，
+         字体的请求也跟着晚 100ms 以上。它只有几 KB，自身不产生任何绘制。 -->
+    <script src="Script/core/font-loader.js"></script>
     <link rel="stylesheet" href="Style/styles.css">
     <link rel="stylesheet" href="Style/dynamic-blur.css">
     <link rel="stylesheet" href="Style/info.css">
-    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0"
-        rel="stylesheet">
+    <link rel="stylesheet" href="Style/widget-panel.css">
+    <!-- 图标字体（Material Icons / Material Symbols）不在这里写死：
+         它们是渲染阻塞资源，字体 CDN 一慢整页零绘制（实测拖 5 秒 → 3 秒内连
+         DOMContentLoaded 都到不了）。改由上面那行 font-loader.js 在解析到这附近时
+         用 appendChild 插进来 —— 脚本插入的样式表不参与渲染阻塞，首屏不等它，
+         而请求该什么时候发还是什么时候发（实测解析到脚本标签即发出，t≈40ms，
+         与原来那条阻塞 <link> 一样早、同为 VeryHigh 优先级）。
+         字形到位前由 styles.css 里那条 html:not(.icons-ready) 规则留白。 -->
 </head>
 
 <body>
 
-    <div id="status-bar" class="status-bar" aria-live="polite"></div>
+    <div id="status-bar" class="status-bar" aria-live="polite">
+        <span class="status-bar-date"></span>
+        <span class="status-bar-time"></span>
+    </div>
     <div id="status-bar-blur" class="status-bar-blur"></div>
+
+    <!-- 当前壁纸的格式角标（HDR / 实况照片），内容由 updateWallpaperFormatCorner() 填。
+         必须是 body 的直接子元素：position: fixed 一旦被带 transform/filter 的祖先包住就退化。 -->
+    <div id="wallpaper-format-corner" class="wallpaper-format-corner"></div>
+
+    <!-- 信息流：覆盖在壁纸之上的聚合面板，内容由 FeedMixin 拉取并渲染。 -->
+    <div id="feed-view" class="feed-view" aria-hidden="true">
+        <div class="feed-pull-hint" id="feed-pull-hint" aria-hidden="true">
+            <span class="material-icons">keyboard_arrow_up</span>
+            <span id="feed-pull-hint-label">继续滑动返回</span>
+        </div>
+        <div class="feed-shell">
+            <header class="feed-header">
+                <div class="feed-heading">
+                    <span class="material-icons feed-heading-icon">dynamic_feed</span>
+                    <div class="feed-heading-text">
+                        <h2 class="feed-title">信息流</h2>
+                        <p class="feed-subtitle">实时热点与资讯</p>
+                    </div>
+                </div>
+                <div class="feed-actions">
+                    <span class="feed-updated" id="feed-updated"></span>
+                    <button type="button" class="feed-icon-btn" id="feed-refresh" title="刷新" aria-label="刷新">
+                        <span class="material-icons">refresh</span>
+                    </button>
+                    <button type="button" class="feed-icon-btn" id="feed-close" title="返回时间墙" aria-label="返回时间墙">
+                        <span class="material-icons">close</span>
+                    </button>
+                </div>
+            </header>
+            <nav class="feed-tabs" id="feed-tabs" role="tablist" aria-label="信息流来源"></nav>
+            <div class="feed-body">
+                <div class="feed-scroll" id="feed-scroll">
+                    <div class="feed-list" id="feed-list" aria-live="polite"></div>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <div class="container">
 
+        <!-- 聚焦搜索的背景压暗层：放在 container 内，固定定位随容器的 transform 一起走，样式里再反向补偿侧边栏的位移。 -->
+        <div id="focus-search-backdrop" class="focus-search-backdrop" aria-hidden="true"></div>
+
         <div class="logo-section">
-            <img id="logo" src="images/gll.png" alt="Logo" class="logo">
+            <img id="logo" src="images/dll.png" alt="logo" class="logo">
             <div id="text-logo" class="text-logo" style="display: none;"></div>
         </div>
 
         <div class="search-section">
             <div class="search-container">
-                <div class="search-icon">
+                <div class="search-icon" id="search-icon" role="button" tabindex="0" title="展开指令列表"
+                    aria-label="展开指令列表" aria-expanded="false">
                     <svg focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
                         <path
                             d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z">
                         </path>
                     </svg>
+                </div>
+                <div id="search-mode-chip" class="search-mode-chip" title="点击 / Esc / 退格 退出当前模式">
+                    <span class="material-icons search-mode-chip-icon">language</span>
+                    <span class="search-mode-chip-text"></span>
                 </div>
                 <input type="text" id="search-input" class="search-input" placeholder="" autofocus>
                 <div class="search-clear-btn" style="display: none;">
@@ -43,6 +101,12 @@
                     </svg>
                 </div>
             </div>
+        </div>
+
+        <!-- “/” 命令列表 / 翻译语言历史显示区域 -->
+        <div id="search-command-container" class="search-command-container">
+            <div class="search-command-list"></div>
+            <div class="translate-history-list"></div>
         </div>
 
         <!-- 搜索历史显示区域 -->
@@ -66,6 +130,28 @@
                 <div id="info-indicator" class="info-indicator"></div>
             </div>
 
+            <!-- OCP 播控：hover 底部铭牌时显示的媒体播控（需在设置开启“OCP 播控”，且 OCP 已开始播放）。
+                 定位壳常驻不拦截指针，卡片显隐由 .show 类驱动；不可放进铭牌内部（铭牌文本切换会重建 innerHTML）。
+                 封面 / 曲名 / 艺术家均取自音源文件（见 loadOcpTrackMeta），此处文案只是读取完成前的占位。 -->
+            <div id="ocp-player-popover" class="ocp-player-popover" aria-hidden="true">
+                <div class="ocp-player-card" role="group" aria-label="OCP 播控">
+                    <!-- 封面本身是按钮：点击在新标签页打开在线播放器 -->
+                    <button type="button" id="ocp-cover-btn" class="ocp-player-cover" aria-label="打开 OCP 在线播放器">
+                        <span class="material-icons ocp-cover-note">music_note</span>
+                        <div class="ocp-eq">
+                            <i></i><i></i><i></i><i></i>
+                        </div>
+                    </button>
+                    <div class="ocp-player-meta">
+                        <div class="ocp-player-title">OCP</div>
+                        <div class="ocp-player-artist">ByRUDAN</div>
+                    </div>
+                    <button type="button" id="ocp-play-btn" class="ocp-play-btn" aria-label="播放 / 暂停">
+                        <span class="material-icons ocp-play-icon">play_arrow</span>
+                    </button>
+                </div>
+            </div>
+
             <!-- 信息容器 -->
             <div id="infoContainer" class="info-iframe-container">
                 <div class="info-container">
@@ -77,6 +163,37 @@
                     <div class="info-divider"></div>
                     <button class="info-close-btn">&times;</button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SI Agent 访问：/si 指令的对话与流式应答面板 -->
+    <div id="si-agent-panel" class="si-agent-panel" aria-hidden="true">
+        <div class="si-agent-card" role="dialog" aria-modal="true" aria-label="SI Agent">
+            <div class="si-agent-header">
+                <span class="material-icons si-agent-icon">smart_toy</span>
+                <div class="si-agent-heading">
+                    <span class="si-agent-title">SI Agent</span>
+                    <span class="si-agent-meta" id="si-agent-meta"></span>
+                </div>
+                <button type="button" id="si-agent-export" class="si-agent-tool" aria-label="导出聊天记录" title="导出聊天记录">
+                    <span class="material-icons">download</span>
+                </button>
+                <button type="button" id="si-agent-clear" class="si-agent-tool" aria-label="清空聊天记录" title="清空聊天记录">
+                    <span class="material-icons">delete_outline</span>
+                </button>
+                <button type="button" id="si-agent-close" class="si-agent-close" aria-label="关闭">
+                    <span class="material-icons">close</span>
+                </button>
+            </div>
+            <div class="si-agent-body" id="si-agent-body"></div>
+            <div class="si-agent-status" id="si-agent-status"></div>
+            <div class="si-agent-composer">
+                <input type="text" id="si-agent-input" class="si-agent-input" placeholder="继续追问…"
+                    autocomplete="off">
+                <button type="button" id="si-agent-send" class="si-agent-send" aria-label="发送" title="发送">
+                    <span class="material-icons">arrow_upward</span>
+                </button>
             </div>
         </div>
     </div>
@@ -94,6 +211,12 @@
                     <h2>设置</h2>
                 </div>
                 <div class="modal-header-buttons">
+                    <button id="export-settings-btn" class="header-action-btn dev-only" title="导出配置为 Markdown">
+                        <span class="material-icons">upload</span>
+                    </button>
+                    <button id="import-settings-btn" class="header-action-btn dev-only" title="从 Markdown 导入配置">
+                        <span class="material-icons">download</span>
+                    </button>
                     <button id="about-btn" class="close-btn"><svg viewBox="0 0 24 24" width="20" height="20">
                             <path fill="currentColor"
                                 d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z" />
@@ -205,7 +328,7 @@
                                     </select>
                                 </div>
                             </div>
-                            <input type="file" id="wallpaper-upload" accept="image/*" style="display: none;">
+                            <input type="file" id="wallpaper-upload" accept="image/*,.heic,.heif,.avif,.jxl,.livp,.mov" style="display: none;">
                         </div>
 
                         <div class="setting-group">
@@ -241,6 +364,10 @@
                                         <span class="color-scheme-dot" style="background: linear-gradient(135deg, #FFD700, #6B238E);"></span>
                                         <span>隔离色</span>
                                     </div>
+                                    <div class="select-item color-scheme-item" data-value="earth" data-group="newstar">
+                                        <span class="color-scheme-dot" style="background: linear-gradient(135deg, #1e88a8, #2eaa6e);"></span>
+                                        <span>地球色</span>
+                                    </div>
                                 </div>
                                 <select id="color-scheme-select" style="display: none;">
                                     <option value="green">林绿色</option>
@@ -250,8 +377,17 @@
                                     <option value="vibrant-red">活力红</option>
                                     <option value="classic-gold">典藏金</option>
                                     <option value="isolation">隔离色</option>
+                                    <option value="earth">地球色</option>
                                     <option value="custom">自定义</option>
                                 </select>
+                            </div>
+                        </div>
+
+                        <div class="setting-group" id="si-account-group">
+                            <label>SI 账户设置:</label>
+                            <div class="custom-select">
+                                <div class="select-selected select-drill" id="si-account-selected">未配置</div>
+                                <div class="select-items select-hide" id="si-account-items"></div>
                             </div>
                         </div>
 
@@ -276,27 +412,42 @@
                         <div class="setting-group">
                             <label>快速访问链接:</label>
                             <div class="custom-select">
-                                <div class="select-selected" id="quick-links-select-selected">管理链接</div>
+                                <div class="select-selected select-drill" id="quick-links-select-selected">管理链接</div>
                                 <div class="select-items select-hide" id="quick-links-select-items">
                                 </div>
                             </div>
                         </div>
-
-                        <div class="setting-group">
-                            <label for="badge-open-method-select">设置打开方式:</label>
+                        <div class="setting-group" id="widget-panel-manage-group">
+                            <label>小组件列表:</label>
                             <div class="custom-select">
-                                <div class="select-selected" id="badge-open-method-selected">双击和右键</div>
-                                <div class="select-items select-hide" id="badge-open-method-items">
-                                    <div class="select-item" data-value="both">双击和右键</div>
-                                    <div class="select-item" data-value="dblclick">仅双击</div>
-                                    <div class="select-item" data-value="contextmenu">仅右键</div>
-                                    <div class="select-item" data-value="none">无</div>
+                                <div class="select-selected select-drill" id="widget-panel-select-selected">管理小组件</div>
+                                <div class="select-items select-hide" id="widget-panel-select-items">
                                 </div>
+                                <select id="widget-panel-select" style="display: none;">
+                                    <option value="manage">管理小组件</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- 侧边栏面板功能：点击在右侧面板展开配置视图 -->
+                        <div class="setting-group" id="side-panel-group">
+                            <label for="side-panel-select">侧边栏功能:</label>
+                            <div class="custom-select">
+                                <div class="select-selected" id="side-panel-select-selected">关闭</div>
+                                <div class="select-items select-hide" id="side-panel-select-items"></div>
+                                <select id="side-panel-select" style="display: none;">
+                                    <option value="manage" selected>管理</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="setting-group" id="badge-open-method-group">
+                            <label for="badge-open-method-select">底部铭牌功能:</label>
+                            <div class="custom-select">
+                                <div class="select-selected" id="badge-open-method-selected">打开设置 · 打开设置</div>
+                                <div class="select-items select-hide" id="badge-open-method-items"></div>
                                 <select id="badge-open-method-select" style="display: none;">
-                                    <option value="both" selected>双击和右键</option>
-                                    <option value="dblclick">仅双击</option>
-                                    <option value="contextmenu">仅右键</option>
-                                    <option value="none">无</option>
+                                    <option value="manage" selected>管理</option>
                                 </select>
                             </div>
                         </div>
@@ -330,13 +481,41 @@
                                 </label>
                             </div>
                         </div>
-
                         <div class="setting-group" id="wallpaper-scale-group"
                             style="padding-left: 20px; display: none;">
                             <div class="switch-label">
                                 <span class="setting-label">壁纸缩放</span>
                                 <label class="switch">
                                     <input type="checkbox" id="wallpaper-scale-toggle">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- 时间墙：壁纸模式下继续上滑显示大时钟；主开关关闭时上滑仍停在壁纸模式。 -->
+                        <div class="setting-group">
+                            <div class="switch-label">
+                                <span class="setting-label">时间墙</span>
+                                <label class="switch">
+                                    <input type="checkbox" id="time-wall-toggle">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <!-- 信息流：时间墙开启后才可配置；关闭时上滑只停在时间墙。 -->
+                        <div class="setting-group" id="feed-toggle-group" style="padding-left: 20px; display: none;">
+                            <label>信息流:</label>
+                            <div class="custom-select">
+                                <div class="select-selected select-drill" id="feed-settings-drill">管理信息流</div>
+                                <div class="select-items select-hide"></div>
+                            </div>
+                        </div>
+
+                        <div class="setting-group">
+                            <div class="switch-label">
+                                <span class="setting-label">暗色压暗壁纸</span>
+                                <label class="switch">
+                                    <input type="checkbox" id="wallpaper-dim-toggle">
                                     <span class="slider"></span>
                                 </label>
                             </div>
@@ -364,9 +543,89 @@
 
                         <div class="setting-group">
                             <div class="switch-label">
+                                <span class="setting-label">聚焦搜索</span>
+                                <label class="switch">
+                                    <input type="checkbox" id="focus-search-toggle">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="setting-group" id="focus-search-wallpaper-group"
+                            style="padding-left: 20px; display: none;">
+                            <div class="switch-label">
+                                <span class="setting-label">壁纸模式显示</span>
+                                <label class="switch">
+                                    <input type="checkbox" id="focus-search-wallpaper-toggle">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="setting-group" id="focus-search-scale-group"
+                            style="padding-left: 20px; display: none;">
+                            <div class="developer-control-item">
+                                <label for="focus-search-scale">聚焦缩放比例:</label>
+                                <div class="control-with-reset">
+                                    <input type="range" id="focus-search-scale" class="slider-input" min="1"
+                                        max="1.5" step="0.05" value="1.2">
+                                    <input type="number" id="focus-search-scale-value" class="slider-value-input"
+                                        min="1" max="1.5" step="0.05" value="1.2">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="setting-group">
+                            <div class="switch-label">
+                                <span class="setting-label">固定侧边栏</span>
+                                <label class="switch">
+                                    <input type="checkbox" id="fix-sidebar-toggle">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="setting-group" id="fix-homepage-group" style="padding-left: 20px; display: none;">
+                            <div class="switch-label">
+                                <span class="setting-label">主页面固定</span>
+                                <label class="switch">
+                                    <input type="checkbox" id="fix-sidebar-homepage-toggle">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="setting-group" id="fix-wallpaper-group" style="padding-left: 20px; display: none;">
+                            <div class="switch-label">
+                                <span class="setting-label">壁纸模式固定</span>
+                                <label class="switch">
+                                    <input type="checkbox" id="fix-sidebar-wallpaper-toggle">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="setting-group">
+                            <div class="switch-label">
                                 <span class="setting-label">搜索历史</span>
                                 <label class="switch">
                                     <input type="checkbox" id="search-history-toggle">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="setting-group" id="ocp-player-group">
+                            <div class="switch-label">
+                                <span class="setting-label">OCP播控</span>
+                                <label class="switch">
+                                    <input type="checkbox" id="ocp-player-toggle">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="setting-group">
+                            <div class="switch-label">
+                                <span class="setting-label">热搜词建议</span>
+                                <label class="switch">
+                                    <input type="checkbox" id="search-suggestions-toggle">
                                     <span class="slider"></span>
                                 </label>
                             </div>
@@ -384,6 +643,15 @@
 
                         <div class="setting-group">
                             <div class="switch-label">
+                                <span class="setting-label">简洁视觉效果</span>
+                                <label class="switch">
+                                    <input type="checkbox" id="simple-visual-toggle">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="setting-group" id="simple-notifications-group" style="padding-left: 20px; display: none;">
+                            <div class="switch-label">
                                 <span class="setting-label">隐藏弹窗</span>
                                 <label class="switch">
                                     <input type="checkbox" id="hide-notifications-toggle">
@@ -391,11 +659,20 @@
                                 </label>
                             </div>
                         </div>
-                        <div class="setting-group">
+                        <div class="setting-group" id="simple-infopopup-group" style="padding-left: 20px; display: none;">
                             <div class="switch-label">
                                 <span class="setting-label">禁止提示</span>
                                 <label class="switch">
                                     <input type="checkbox" id="hide-info-popup-toggle">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="setting-group" id="simple-badge-group" style="padding-left: 20px; display: none;">
+                            <div class="switch-label">
+                                <span class="setting-label">隐藏铭牌</span>
+                                <label class="switch">
+                                    <input type="checkbox" id="hidden-badge-toggle">
                                     <span class="slider"></span>
                                 </label>
                             </div>
@@ -406,7 +683,7 @@
                                 <span class="setting-label">
                                     快捷键
                                     <span class="material-icons info-icon" id="shortcuts-hint"
-                                        title="查看快捷键说明">info</span>
+                                        title="查看快捷键说明（Alt+O：激活扩展程序；Alt+Shift+O：添加到快速访问 / 侧边栏内快速编辑）">info</span>
                                 </span>
                                 <label class="switch">
                                     <input type="checkbox" id="shortcuts-toggle">
@@ -501,6 +778,15 @@
                                 </label>
                             </div>
                         </div>
+                        <div class="setting-group">
+                            <div class="switch-label">
+                                <span class="setting-label">网络滚动更新</span>
+                                <label class="switch">
+                                    <input type="checkbox" id="online-rolling-update-toggle">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
 
                         <div class="setting-group" id="developer-mode-group" style="display: none;">
                             <label style="font-size:1.2em; margin-top: 28px;">开发者模式:</label>
@@ -575,9 +861,17 @@
                     </div>
                 </div>
                 </div>
-                <!-- 手机端专用按钮容器（JS动态移入） -->
+                <!-- 手机端专用按钮容器（JS 动态移入） -->
                 <div id="mobile-buttons-container"></div>
             </div>
+        </div>
+    </div>
+
+    <!-- 小组件左侧面板 -->
+    <div id="widget-panel" class="widget-panel">
+        <div class="widget-panel-trigger" id="widget-panel-trigger"></div>
+        <div class="widget-panel-container" id="widget-panel-container">
+            <div class="widget-panel-grid" id="widget-panel-grid"></div>
         </div>
     </div>
 
@@ -618,6 +912,10 @@
                 <span class="material-icons md3-icon checkbox">check_box_outline_blank</span>
                 <span class="context-menu-text">搜索历史</span>
             </div>
+            <div class="context-menu-item" data-action="search-suggestions-toggle">
+                <span class="material-icons md3-icon checkbox">check_box_outline_blank</span>
+                <span class="context-menu-text">热搜词建议</span>
+            </div>
             <div class="context-menu-item" data-action="wallpaper-toggle">
                 <span class="material-icons md3-icon checkbox">check_box_outline_blank</span>
                 <span class="context-menu-text">壁纸常显示</span>
@@ -650,12 +948,12 @@
     </div>
 
     <script src="Script/version.js"></script>
-    <script src="Script/info.js"></script>
-    <script src="Script/proxy.js"></script>
-    <script src="Script/color.js"></script>
-    <script src="Script/quicklinks-export.js"></script>
-    <script src="Script/script.js"></script>
-    <script src="Script/Controller.js"></script>
+    <!-- bundle 用经典 defer 脚本，不要写回 type="module"：扩展页里 Chromium 会为同一个
+         模块 URL 发两次 parser 请求（910KB 的 bundle 读两遍）；换成经典脚本只读一次，
+         执行时机不变（同样是解析完成后、DOMContentLoaded 之前）。实测 DCL 66→41ms、
+         app-constructed 76→55ms。副作用是经典脚本共享全局词法作用域，所以 bundle 顶层
+         声明名不能和 version.js 的全局重名（当前无重名）。 -->
+    <script defer src="Script/bundle.main.js"></script>
 </body>
 
 </html>

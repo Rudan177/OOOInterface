@@ -4,17 +4,17 @@
 
 ## 项目信息
 
-- **产品名称**: OOOInterface LTS 5.3
-- **当前版本**: 5.3:30.4-RS200.4
-- **发布日期**: 2026年11月8日
+- **产品名称**: OOOInterface LTS 5.4 (35)
+- **当前版本**: 5.4:35-RS270
+- **发布日期**: 2026年12月20日
 - **许可证**: ABCD-26W08A
 - **Manifest 版本**: V3
 
 ## 开发团队
 
 - **团队名称**: ByRUDAN
-- **主要开发者**: RUDAN
-- **贡献者**: ZSCC
+- **主要开发者**: RUDAN、ZSCC
+- **贡献者**: ZLCjjlr、lsa、DeepSeek、GLM、Agnes、XIAOMI Mimo
 
 ## 功能描述
 

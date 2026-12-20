@@ -3,116 +3,82 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="format-detection" content="telephone=no">
+    <script src="../Script/core/font-loader.js"></script>
     <title>About OOO Interface</title>
 </head>
 
 <body>
     <style>
         :root {
-            --text-primary: #1a1a1a;
+            /* 浅色与深色取值各写一遍，由 light-dark() 按生效的 color-scheme 选取：
+               默认跟随系统，body.dark-theme / body.light-theme 手动覆盖。
+               取值只声明一次，不再在媒体查询与两个类名里各抄一份。 */
+            color-scheme: light dark;
+            --text-primary: light-dark(#1a1a1a, #ffffff);
             --text-secondary: #e0e0e0;
-            --text-heading: #1a1a1a;
-            --text-paragraph: #2a2a2a;
-            --text-footer: #555;
-            --text-muted: #555;
-            --bg-body: transparent;
-            --bg-card: rgba(0, 174, 144, 0.2);
-            --bg-version: rgba(255, 255, 255, 0.85);
-            --bg-version-border: rgba(0, 0, 0, 0.12);
-            --bg-ver-num: #00A846;
-            --bg-float-btn: #00AE00;
-            --link-color: #008C00;
-        }
+            --text-heading: light-dark(#1a1a1a, #ffffff);
+            --text-paragraph: light-dark(#2a2a2a, #e0e0e0);
+            --text-footer: light-dark(#555, #888);
+            --text-muted: light-dark(#555, #999);
+            --bg-body: light-dark(transparent, #0a0a0a);
+            --bg-card: light-dark(rgba(0, 174, 144, 0.2), rgba(0, 80, 65, 0.5));
+            --bg-version: light-dark(rgba(255, 255, 255, 0.85), rgba(30, 30, 30, 0.6));
+            --bg-version-border: light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.15));
+            --bg-ver-num: light-dark(#00A846, #007a35);
+            --bg-float-btn: light-dark(#00AE00, #007a35);
+            --link-color: light-dark(#008C00, #00c853);
 
-        @media (prefers-color-scheme: dark) {
-            body:not(.light-theme) {
-                --text-primary: #ffffff;
-                --text-secondary: #e0e0e0;
-                --text-heading: #ffffff;
-                --text-paragraph: #e0e0e0;
-                --text-footer: #888;
-                --text-muted: #999;
-                --bg-body: #0a0a0a;
-                --bg-card: rgba(0, 80, 65, 0.5);
-                --bg-version: rgba(30, 30, 30, 0.6);
-                --bg-version-border: rgba(255, 255, 255, 0.15);
-                --bg-ver-num: #007a35;
-                --bg-float-btn: #007a35;
-                --link-color: #00c853;
-            }
+            /* 背景渐变各层的颜色 */
+            --grad-a1: light-dark(rgba(0, 174, 0, 0.1), rgba(0, 100, 0, 0.15));
+            --grad-a2: light-dark(rgba(16, 191, 144, 0.1), rgba(10, 80, 60, 0.15));
+            --grad-b: light-dark(rgba(0, 174, 0, 0.05), rgba(0, 100, 0, 0.08));
+            --grad-c: light-dark(rgba(16, 191, 144, 0.05), rgba(10, 80, 60, 0.08));
+            --grad-d: light-dark(rgba(0, 174, 0, 0.03), rgba(0, 100, 0, 0.05));
+            --grad-e: light-dark(rgba(16, 191, 144, 0.03), rgba(10, 80, 60, 0.05));
+
+            /* 控件与光照令牌，与主页 styles.css 同名同义 */
+            --motion-short: 0.15s;
+            --motion-medium: 0.25s;
+            --motion-standard: cubic-bezier(0.2, 0, 0, 1);
+            --control-transition: background-color var(--motion-short) var(--motion-standard),
+                border-color var(--motion-short) var(--motion-standard),
+                color var(--motion-short) var(--motion-standard),
+                box-shadow var(--motion-medium) var(--motion-standard),
+                transform var(--motion-short) var(--motion-standard),
+                opacity var(--motion-short) var(--motion-standard);
+            --state-hover: color-mix(in srgb, var(--text-primary) 8%, transparent);
+            --state-press: color-mix(in srgb, var(--text-primary) 12%, transparent);
+            --focus-ring: 0 0 0 3px color-mix(in srgb, var(--bg-ver-num) 32%, transparent);
+            --light-radius: 120px;
         }
 
         body.dark-theme {
-            --text-primary: #ffffff;
-            --text-secondary: #e0e0e0;
-            --text-heading: #ffffff;
-            --text-paragraph: #e0e0e0;
-            --text-footer: #888;
-            --text-muted: #999;
-            --bg-body: #0a0a0a;
-            --bg-card: rgba(0, 80, 65, 0.5);
-            --bg-version: rgba(30, 30, 30, 0.6);
-            --bg-version-border: rgba(255, 255, 255, 0.15);
-            --bg-ver-num: #007a35;
-            --bg-float-btn: #007a35;
-            --link-color: #00c853;
+            color-scheme: dark;
         }
 
         body.light-theme {
-            --text-primary: #1a1a1a;
-            --text-secondary: #e0e0e0;
-            --text-heading: #1a1a1a;
-            --text-paragraph: #2a2a2a;
-            --text-footer: #555;
-            --text-muted: #555;
-            --bg-body: transparent;
-            --bg-card: rgba(0, 174, 144, 0.2);
-            --bg-version: rgba(255, 255, 255, 0.85);
-            --bg-version-border: rgba(0, 0, 0, 0.12);
-            --bg-ver-num: #00A846;
-            --bg-float-btn: #00AE00;
-            --link-color: #008C00;
+            color-scheme: light;
         }
 
         body {
             margin: 0;
             padding: 0;
             min-height: 100vh;
-            background: linear-gradient(135deg, rgba(0, 174, 0, 0.1) 0%, rgba(16, 191, 144, 0.1) 100%),
-                radial-gradient(circle at 20% 50%, rgba(0, 174, 0, 0.05) 0%, transparent 50%),
-                radial-gradient(circle at 80% 80%, rgba(16, 191, 144, 0.05) 0%, transparent 50%),
-                radial-gradient(circle at 40% 20%, rgba(0, 174, 0, 0.03) 0%, transparent 30%),
-                radial-gradient(circle at 60% 70%, rgba(16, 191, 144, 0.03) 0%, transparent 30%);
+            background: linear-gradient(135deg, var(--grad-a1) 0%, var(--grad-a2) 100%),
+                radial-gradient(circle at 20% 50%, var(--grad-b) 0%, transparent 50%),
+                radial-gradient(circle at 80% 80%, var(--grad-c) 0%, transparent 50%),
+                radial-gradient(circle at 40% 20%, var(--grad-d) 0%, transparent 30%),
+                radial-gradient(circle at 60% 70%, var(--grad-e) 0%, transparent 30%);
             background-color: var(--bg-body);
             background-size: 200% 200%;
             animation: gradientMove 15s ease infinite;
             overflow-y: auto;
             font-family: system-ui, sans-serif;
-        }
-
-        body.dark-theme {
-            background: linear-gradient(135deg, rgba(0, 100, 0, 0.15) 0%, rgba(10, 80, 60, 0.15) 100%),
-                radial-gradient(circle at 20% 50%, rgba(0, 100, 0, 0.08) 0%, transparent 50%),
-                radial-gradient(circle at 80% 80%, rgba(10, 80, 60, 0.08) 0%, transparent 50%),
-                radial-gradient(circle at 40% 20%, rgba(0, 100, 0, 0.05) 0%, transparent 30%),
-                radial-gradient(circle at 60% 70%, rgba(10, 80, 60, 0.05) 0%, transparent 30%);
-            background-color: var(--bg-body);
-        }
-
-        @media (prefers-color-scheme: dark) {
-            body:not(.light-theme) {
-                background: linear-gradient(135deg, rgba(0, 100, 0, 0.15) 0%, rgba(10, 80, 60, 0.15) 100%),
-                    radial-gradient(circle at 20% 50%, rgba(0, 100, 0, 0.08) 0%, transparent 50%),
-                    radial-gradient(circle at 80% 80%, rgba(10, 80, 60, 0.08) 0%, transparent 50%),
-                    radial-gradient(circle at 40% 20%, rgba(0, 100, 0, 0.05) 0%, transparent 30%),
-                    radial-gradient(circle at 60% 70%, rgba(10, 80, 60, 0.05) 0%, transparent 30%);
-                background-color: var(--bg-body);
-            }
         }
 
         @keyframes gradientMove {
@@ -127,6 +93,11 @@
             100% {
                 background-position: 0% 50%;
             }
+        }
+
+        /* 图标字体异步加载完成前先留白，避免在按钮和标签中显示图标字面名称。 */
+        html:not(.icons-ready) .material-icons {
+            visibility: hidden;
         }
 
         @keyframes kuangjia {
@@ -191,8 +162,6 @@
             justify-content: center;
             gap: 6px;
         }
-
-
 
         .float-btn svg {
             width: 20px;
@@ -447,7 +416,6 @@
             cursor: pointer;
         }
 
-
         .hero-title {
             font-size: 36px;
             font-weight: 700;
@@ -600,7 +568,7 @@
             }
         }
 
-        /* ========== 视觉效果控制 ========== */
+        /* ---------- 视觉效果控制 ---------- */
 
         /* 默认状态：禁用所有动画 */
         body:not(.dynamic-blur) {
@@ -714,20 +682,7 @@
             }
         }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-        /* ========== 增强显示 ========== */
+        /* ---------- 增强显示 ---------- */
 
         body.enhanced-display .version-badge {
             animation: badgePulse 3s ease-in-out infinite;
@@ -737,6 +692,7 @@
             animation: enhancedCardEnter 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
             animation-delay: calc(var(--i, 0) * 0.12s);
             opacity: 0;
+            box-shadow: 0 10px 32px rgba(0, 0, 0, 0.08), 0 0 18px rgba(0, 174, 0, 0.04);
         }
 
         body.enhanced-display .section-card:hover {
@@ -756,6 +712,145 @@
 
         body.enhanced-display .version-container {
             animation: containerFadeIn 1s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+        }
+
+        body.enhanced-display .float-btn {
+            animation: aboutFloatGlow 4.2s ease-in-out infinite;
+        }
+
+        @keyframes aboutFloatGlow {
+            0%,
+            100% {
+                filter: drop-shadow(0 6px 14px rgba(0, 140, 0, 0.12));
+            }
+
+            50% {
+                filter: drop-shadow(0 8px 24px rgba(0, 190, 120, 0.3));
+            }
+        }
+
+        /* 增强显示的鼠标跟随光照：做法与主页 styles.css 一致。
+           光照画在 body 下的顶层元素里，不挂在控件自身：挂在控件上时，光会被相邻控件的底色盖住、被卡片裁掉。
+           glow 是以指针为圆心、落在所有表面上的柔光，只留很淡的一层；
+           rim 沿控件边缘描 1.5px 高光，bloom 贴着边缘外扩内透，让边缘看起来是在发光；
+           衰减按 (1 - t)² 采样成 9 个色标，色标少时线性分段会在折点处显出一圈圈环带。 */
+        .pointer-edge-glow,
+        .pointer-edge-frame {
+            position: fixed;
+            z-index: 2147483647;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity var(--motion-short) var(--motion-standard);
+        }
+
+        .pointer-edge-glow.is-active,
+        .pointer-edge-frame.is-active {
+            opacity: 1;
+        }
+
+        .pointer-edge-glow {
+            left: 0;
+            top: 0;
+            width: calc(var(--light-radius) * 2);
+            height: calc(var(--light-radius) * 2);
+            margin: calc(var(--light-radius) * -1) 0 0 calc(var(--light-radius) * -1);
+            border-radius: 50%;
+            will-change: transform;
+            background: radial-gradient(circle closest-side,
+                    rgba(0, 190, 90, 0.1) 0%,
+                    rgba(0, 190, 90, 0.077) 12.5%,
+                    rgba(0, 190, 90, 0.056) 25%,
+                    rgba(0, 190, 90, 0.039) 37.5%,
+                    rgba(0, 190, 90, 0.025) 50%,
+                    rgba(0, 190, 90, 0.014) 62.5%,
+                    rgba(0, 190, 90, 0.006) 75%,
+                    rgba(0, 190, 90, 0.002) 87.5%,
+                    transparent 100%);
+        }
+
+        /* frame 跟着控件的矩形走，圆角由脚本按控件的实际圆角写入。
+           rim 与 bloom 各自带 mask，mask 会连同子元素一起裁，所以只能并排挂在 frame 里。 */
+        .pointer-edge-rim,
+        .pointer-edge-bloom {
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+        }
+
+        /* 双层 mask 去掉内容区，只留 1.5px 的边框区域。 */
+        .pointer-edge-rim {
+            box-sizing: border-box;
+            padding: 1.5px;
+            background: radial-gradient(circle var(--light-radius) at var(--rim-x, 50%) var(--rim-y, 50%),
+                    rgba(255, 255, 255, 0.98) 0%,
+                    rgba(255, 255, 255, 0.8) 8%,
+                    rgba(0, 190, 90, 0.95) 20%,
+                    rgba(0, 190, 90, 0.72) 34%,
+                    rgba(0, 190, 90, 0.46) 50%,
+                    rgba(0, 190, 90, 0.24) 66%,
+                    rgba(0, 190, 90, 0.1) 82%,
+                    rgba(0, 190, 90, 0.03) 93%,
+                    transparent 100%);
+            -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+            -webkit-mask-composite: xor;
+            mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+            mask-composite: exclude;
+        }
+
+        /* 贴边柔光：阴影画在边框盒之外，mask 图像默认只铺在边框盒内并向外平铺，
+           不放大并设 no-repeat 的话盒外的阴影会被整块裁掉，平铺又会在盒外印出重影。
+           所以 mask 图像要比控件大一圈（--bloom-bleed），圆心同步偏移。 */
+        .pointer-edge-bloom {
+            --bloom-bleed: 18px;
+            box-shadow: 0 0 14px 2px rgba(0, 190, 90, 0.55),
+                inset 0 0 12px 1px rgba(0, 190, 90, 0.3);
+            -webkit-mask: radial-gradient(circle var(--light-radius) at calc(var(--rim-x, 50%) + var(--bloom-bleed)) calc(var(--rim-y, 50%) + var(--bloom-bleed)),
+                        #000 0%, rgba(0, 0, 0, 0.766) 12.5%, rgba(0, 0, 0, 0.563) 25%, rgba(0, 0, 0, 0.391) 37.5%,
+                        rgba(0, 0, 0, 0.25) 50%, rgba(0, 0, 0, 0.141) 62.5%, rgba(0, 0, 0, 0.063) 75%,
+                        rgba(0, 0, 0, 0.016) 87.5%, transparent 100%) calc(var(--bloom-bleed) * -1) calc(var(--bloom-bleed) * -1) / calc(100% + var(--bloom-bleed) * 2) calc(100% + var(--bloom-bleed) * 2) border-box no-repeat no-clip;
+            mask: radial-gradient(circle var(--light-radius) at calc(var(--rim-x, 50%) + var(--bloom-bleed)) calc(var(--rim-y, 50%) + var(--bloom-bleed)),
+                        #000 0%, rgba(0, 0, 0, 0.766) 12.5%, rgba(0, 0, 0, 0.563) 25%, rgba(0, 0, 0, 0.391) 37.5%,
+                        rgba(0, 0, 0, 0.25) 50%, rgba(0, 0, 0, 0.141) 62.5%, rgba(0, 0, 0, 0.063) 75%,
+                        rgba(0, 0, 0, 0.016) 87.5%, transparent 100%) calc(var(--bloom-bleed) * -1) calc(var(--bloom-bleed) * -1) / calc(100% + var(--bloom-bleed) * 2) calc(100% + var(--bloom-bleed) * 2) border-box no-repeat no-clip;
+        }
+
+        /* 灰色控件沿用中性色：浅色用深灰亮边，深色用浅灰亮边，由 light-dark() 一次给出两种取值。 */
+        .pointer-edge-glow.is-neutral {
+            background: radial-gradient(circle closest-side,
+                    light-dark(rgba(95, 99, 104, 0.07), rgba(255, 255, 255, 0.06)) 0%,
+                    light-dark(rgba(95, 99, 104, 0.054), rgba(255, 255, 255, 0.046)) 12.5%,
+                    light-dark(rgba(95, 99, 104, 0.039), rgba(255, 255, 255, 0.034)) 25%,
+                    light-dark(rgba(95, 99, 104, 0.027), rgba(255, 255, 255, 0.023)) 37.5%,
+                    light-dark(rgba(95, 99, 104, 0.018), rgba(255, 255, 255, 0.015)) 50%,
+                    light-dark(rgba(95, 99, 104, 0.01), rgba(255, 255, 255, 0.008)) 62.5%,
+                    light-dark(rgba(95, 99, 104, 0.004), rgba(255, 255, 255, 0.004)) 75%,
+                    light-dark(rgba(95, 99, 104, 0.001), rgba(255, 255, 255, 0.001)) 87.5%,
+                    transparent 100%);
+        }
+
+        .pointer-edge-frame.is-neutral .pointer-edge-rim {
+            background: radial-gradient(circle var(--light-radius) at var(--rim-x, 50%) var(--rim-y, 50%),
+                    light-dark(rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.92)) 0%,
+                    light-dark(rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.7)) 9%,
+                    light-dark(rgba(95, 99, 104, 0.62), rgba(255, 255, 255, 0.46)) 22%,
+                    light-dark(rgba(95, 99, 104, 0.44), rgba(255, 255, 255, 0.32)) 36%,
+                    light-dark(rgba(95, 99, 104, 0.26), rgba(255, 255, 255, 0.19)) 52%,
+                    light-dark(rgba(95, 99, 104, 0.13), rgba(255, 255, 255, 0.095)) 68%,
+                    light-dark(rgba(95, 99, 104, 0.05), rgba(255, 255, 255, 0.036)) 84%,
+                    light-dark(rgba(95, 99, 104, 0.015), rgba(255, 255, 255, 0.011)) 94%,
+                    transparent 100%);
+        }
+
+        .pointer-edge-frame.is-neutral .pointer-edge-bloom {
+            box-shadow: 0 0 14px 2px light-dark(rgba(95, 99, 104, 0.4), rgba(255, 255, 255, 0.34)),
+                inset 0 0 12px 1px light-dark(rgba(95, 99, 104, 0.2), rgba(255, 255, 255, 0.18));
+        }
+
+        @media (hover: none), (pointer: coarse) {
+            .pointer-edge-glow,
+            .pointer-edge-frame {
+                display: none;
+            }
         }
 
         @keyframes containerFadeIn {
@@ -803,6 +898,24 @@
             display: none;
         }
 
+        .history-expand-btn {
+            align-self: center;
+            border: 1px solid var(--bg-version-border);
+            border-radius: 999px;
+            padding: 10px 22px;
+            background: var(--bg-version);
+            color: var(--text-heading);
+            font: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s ease, transform 0.2s ease;
+        }
+
+        .history-expand-btn:hover {
+            transform: translateY(-1px);
+        }
+
         body:not(.dynamic-blur) .version-card {
             opacity: 1;
             animation: none !important;
@@ -844,7 +957,7 @@
 
         .version-card-badge {
             display: inline-block;
-            background: linear-gradient(135deg, #00A846 0%, #00C853 100%);
+            background: linear-gradient(135deg, light-dark(#00A846, #007A35) 0%, light-dark(#00C853, #009040) 100%);
             color: white;
             padding: 3px 10px;
             border-radius: 6px;
@@ -853,16 +966,6 @@
             margin-right: 8px;
             font-weight: 600;
             letter-spacing: 0.5px;
-        }
-
-        @media (prefers-color-scheme: dark) {
-            body:not(.light-theme) .version-card-badge {
-                background: linear-gradient(135deg, #007A35 0%, #009040 100%);
-            }
-        }
-
-        body.dark-theme .version-card-badge {
-            background: linear-gradient(135deg, #007A35 0%, #009040 100%);
         }
 
         .version-card-title {
@@ -942,6 +1045,353 @@
                 font-size: 12px;
             }
         }
+
+        /* ---------- 更新检查弹窗 ---------- */
+        .update-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            z-index: 2000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.35s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.35s;
+        }
+
+        .update-overlay.show {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .update-dialog {
+            width: 92%;
+            max-width: 460px;
+            background: var(--bg-version);
+            border: 1px solid var(--bg-version-border);
+            backdrop-filter: blur(10px);
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 24px 48px rgba(0, 0, 0, 0.25);
+            transform: scale(0.92) translateY(20px);
+            opacity: 0;
+            transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+            max-height: 85vh;
+            overflow-y: auto;
+            box-sizing: border-box;
+        }
+
+        .update-overlay.show .update-dialog {
+            transform: scale(1) translateY(0);
+            opacity: 1;
+        }
+
+        body:not(.dynamic-blur) .update-overlay {
+            transition: none;
+        }
+
+        body:not(.dynamic-blur) .update-dialog {
+            transition: none;
+            transform: none;
+            opacity: 1;
+        }
+
+        .update-dialog-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 16px;
+        }
+
+        .update-dialog-title {
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--text-heading);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .update-dialog-title svg {
+            width: 18px;
+            height: 18px;
+            opacity: 0.7;
+        }
+
+        .update-dialog-close {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 32px;
+            height: 32px;
+            border: 1px solid rgba(0, 0, 0, 0.08);
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.3);
+            color: var(--text-paragraph);
+            font-size: 18px;
+            line-height: 1;
+            cursor: pointer;
+            transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            flex-shrink: 0;
+        }
+
+        .update-dialog-close:hover {
+            background: rgba(0, 0, 0, 0.06);
+            transform: scale(1.08);
+        }
+
+        .update-dialog-close:active {
+            transform: scale(0.95);
+        }
+
+        .update-checking {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 8px 0;
+        }
+
+        .update-spinner {
+            width: 44px;
+            height: 44px;
+            flex-shrink: 0;
+            position: relative;
+        }
+
+        .update-spinner::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            border: 2.5px solid var(--bg-version-border);
+        }
+
+        .update-spinner::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            background: conic-gradient(from 0deg,
+                transparent 0deg,
+                var(--bg-ver-num) 72deg,
+                var(--bg-ver-num) 126deg,
+                transparent 200deg
+            );
+            -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+            mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+            animation: harmonySpin 0.9s linear infinite;
+        }
+
+        @keyframes harmonySpin {
+            to { transform: rotate(360deg); }
+        }
+
+        .update-dialog .info-value {
+            word-break: break-all;
+        }
+
+        /* 安装目录复制按钮 */
+        .info-item.copyable {
+            flex-direction: row;
+            align-items: center;
+            gap: 6px;
+        }
+        .info-item.copyable .info-value {
+            flex: 1;
+            min-width: 0;
+        }
+        .copy-dir-btn {
+            background: none;
+            border: 1px solid rgba(0, 0, 0, 0.1);
+            padding: 6px;
+            cursor: pointer;
+            color: var(--text-muted);
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            transition: color 0.2s, background 0.2s, border-color 0.2s;
+            line-height: 1;
+        }
+        .copy-dir-btn:hover {
+            color: var(--bg-ver-num);
+            background: rgba(0, 168, 70, 0.06);
+            border-color: rgba(0, 168, 70, 0.25);
+        }
+        .copy-dir-btn.copied {
+            color: var(--bg-ver-num);
+            border-color: var(--bg-ver-num);
+            background: rgba(0, 168, 70, 0.08);
+        }
+
+        .update-tip {
+            font-size: 13px;
+            color: var(--text-muted);
+            margin-top: 12px;
+            line-height: 1.5;
+            padding: 10px 12px;
+            background: var(--bg-version-border);
+            border-radius: 8px;
+        }
+
+        .update-progress {
+            margin-top: 16px;
+        }
+
+        .update-progress-bar {
+            height: 8px;
+            background: var(--bg-version-border);
+            border-radius: 9px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .update-progress-nei {
+            position: absolute;
+            inset: 0;
+            border-radius: 9px;
+            overflow: hidden;
+            pointer-events: none;
+        }
+
+        .update-progress-fill {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(135deg, var(--bg-ver-num) 0%, #00c853 100%);
+            transform: scaleX(0);
+            transform-origin: left;
+            transition: transform 0.15s linear;
+            opacity: 0.2;
+        }
+
+        .update-dialog-footer {
+            display: flex;
+            gap: 10px;
+            margin-top: 20px;
+        }
+
+        .update-dialog-footer:has(.update-btn.update-btn-full) {
+            justify-content: stretch;
+        }
+
+        .update-dialog-footer:has(.update-btn.update-btn-full) .update-btn.update-btn-full {
+            flex: 1;
+        }
+
+        .update-dialog-footer:has(.update-btn.update-btn-cancel) {
+            justify-content: stretch;
+        }
+
+        .update-dialog-footer:has(.update-btn.update-btn-cancel) .update-btn {
+            flex: 1;
+        }
+
+        .update-btn {
+            padding: 10px 22px;
+            border: none;
+            border-radius: 10px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            font-family: inherit;
+            transition: transform 0.15s ease, opacity 0.15s ease, background 0.15s ease;
+            min-width: 80px;
+            text-align: center;
+        }
+
+        .update-btn:hover {
+            transform: translateY(-1px);
+        }
+
+        .update-btn-primary {
+            background: var(--bg-float-btn);
+            color: #ffffff;
+        }
+
+        .update-btn-primary:hover {
+            opacity: 0.88;
+        }
+
+        .update-btn-secondary {
+            background: rgba(255, 255, 255, 0.12);
+            color: var(--text-paragraph);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .update-btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .update-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        @media (max-width: 480px) {
+            .update-dialog {
+                padding: 18px;
+            }
+
+            .update-btn {
+                padding: 8px 18px;
+                font-size: 13px;
+            }
+        }
+
+        /* ---------- 控件统一状态 ----------
+           页面里的按钮与徽章是同一类控件：过渡只走 --control-transition，悬停不再位移或放大，
+           按压轻微缩小，键盘聚焦显示主题色焦点环。写在最后以覆盖上面各自的旧规则。 */
+        .float-btn,
+        .iframe-close-btn,
+        .history-expand-btn,
+        .copy-dir-btn,
+        .update-btn,
+        .version-badge {
+            transition: var(--control-transition);
+        }
+
+        .float-btn:hover,
+        .iframe-close-btn:hover,
+        .history-expand-btn:hover,
+        .copy-dir-btn:hover,
+        .update-btn:hover,
+        .version-badge:hover {
+            transform: none;
+        }
+
+        .float-btn:active,
+        .iframe-close-btn:active,
+        .history-expand-btn:active,
+        .copy-dir-btn:active,
+        .update-btn:active,
+        .version-badge:active {
+            transform: scale(0.97);
+        }
+
+        .float-btn:focus-visible,
+        .iframe-close-btn:focus-visible,
+        .history-expand-btn:focus-visible,
+        .copy-dir-btn:focus-visible,
+        .update-btn:focus-visible,
+        .version-badge:focus-visible {
+            box-shadow: var(--focus-ring);
+        }
+
+        /* 图标按钮统一为圆形 */
+        .copy-dir-btn {
+            border-radius: 50%;
+        }
     </style>
     </head>
 
@@ -950,8 +1400,7 @@
             <div class="hero-section">
                 <img id="logoImage" class="hero-logo" src="../images/db.png" alt="OOOInterface Logo">
                 <h1 class="hero-title">OOOInterface</h1>
-                <a href="https://rudan177.github.io/OOOInterface/about/about.html" target="_blank"
-                    class="version-badge">
+                <a href="javascript:void(0)" id="versionBadge" title="检查更新" class="version-badge">
                     <svg xmlns="http://www.w3.org/2000/svg" height="14px" viewBox="0 -960 960 960" width="14px"
                         fill="currentColor">
                         <path
@@ -1011,7 +1460,7 @@
                         </div>
                         <div class="info-item full-width">
                             <span class="info-label">贡献者</span>
-                            <span class="info-value">ZLCjjlr、饷频灰カラ、lsa、卷卷卷</span>
+                            <span class="info-value">ZLCjjlr、lsa、DeepSeek、GLM、Agnes、XIAOMI Mimo</span>
                         </div>
                     </div>
                 </div>
@@ -1117,6 +1566,59 @@
                 </svg>
             </span>
         </button>
+        <div class="update-overlay" id="updateOverlay">
+            <div class="update-dialog" role="dialog" aria-modal="true">
+                <div class="update-dialog-header">
+                    <div class="update-dialog-title">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -960 960 960" fill="currentColor">
+                            <path
+                                d="M480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Zm-40 200h80v-240h-80v240Zm0-320h80v-80h-80v80Z" />
+                        </svg>
+                        <span id="updateDialogTitle">检查更新</span>
+                    </div>
+                    <button class="update-dialog-close" id="updateDialogClose" title="关闭" aria-label="关闭">&times;</button>
+                </div>
+                <div class="update-dialog-body" id="updateDialogBody">
+                    <div class="update-checking" id="updateChecking">
+                        <div class="update-spinner"></div>
+                    </div>
+                    <div id="updateInfo" style="display:none;">
+                        <div class="info-grid">
+                            <div class="info-item full-width copyable">
+                                <span class="info-label">安装目录</span>
+                                <span class="info-value" id="updateInstallDir"></span>
+                                <button class="copy-dir-btn" id="copyInstallDirBtn" title="复制路径" aria-label="复制路径">
+                                    <span class="material-icons" style="font-size:18px;">content_copy</span>
+                                </button>
+                            </div>
+                            <div class="info-item">
+                                <span class="info-label">版本分支</span>
+                                <span class="info-value" id="updateBranch"></span>
+                            </div>
+                            <div class="info-item">
+                                <span class="info-label">数据来源</span>
+                                <span class="info-value" id="updateUpdateData"></span>
+                            </div>
+                            <div class="info-item">
+                                <span class="info-label">本地版本</span>
+                                <span class="info-value" id="updateLocalVersion"></span>
+                            </div>
+                            <div class="info-item">
+                                <span class="info-label">云端版本</span>
+                                <span class="info-value" id="updateRemoteVersion"></span>
+                            </div>
+                        </div>
+                        <div class="update-tip" id="updateTip"></div>
+                        <div class="update-progress" id="updateProgress" style="display:none;">
+                            <div class="update-progress-bar">
+                                <div class="update-progress-nei"><div class="update-progress-fill" id="updateProgressFill"></div></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="update-dialog-footer" id="updateDialogFooter"></div>
+            </div>
+        </div>
         <script src="../Script/version.js"></script>
         <script src="about.js"></script>
     </body>
