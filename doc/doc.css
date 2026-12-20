@@ -101,11 +101,12 @@ body.light-theme {
 }
 
 html {
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto;
     scrollbar-gutter: stable;
-    overscroll-behavior: none;
-    touch-action: none;
-    -ms-scroll-chaining: none;
+    overscroll-behavior-y: auto;
+    touch-action: auto;
+    -webkit-overflow-scrolling: touch;
 }
 
 body {
@@ -119,11 +120,12 @@ body {
         radial-gradient(circle at 60% 70%, rgba(16, 191, 144, 0.03) 0%, transparent 30%);
     background-color: var(--bg-body);
     background-attachment: fixed;
-    overflow: hidden;
-    touch-action: none;
-    -ms-scroll-chaining: none;
-    overscroll-behavior: none;
+    overflow-x: clip;
+    touch-action: auto;
+    overscroll-behavior-y: auto;
+    -webkit-overflow-scrolling: touch;
     font-family: 'Harmony', system-ui, sans-serif;
+    padding-bottom: 72px;
 }
 
 body.dark-theme {
@@ -790,10 +792,12 @@ body.enhanced-display .float-btn:hover {
     align-items: center;
     gap: var(--r-nav-gap, 8px);
     margin-bottom: var(--r-nav-mb, 40px);
-    padding: 0;
-    background: transparent;
-    border: none;
-    border-radius: 0;
+    padding: 4px 8px;
+    background: color-mix(in srgb, var(--bg-version) 82%, transparent);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    border: 1px solid var(--bg-version-border);
+    border-radius: 10px;
     position: sticky;
     top: 10px;
     z-index: 30;
@@ -925,9 +929,9 @@ body.enhanced-display .float-btn:hover {
 
 /* —— 正文框 —— */
 .doc-body {
-    height: calc(100dvh - 30px);
-    overflow: hidden;
     display: flex;
+    align-items: flex-start;
+    overflow: visible;
     border: 1px solid var(--bg-version-border);
     border-radius: var(--r-body-radius, 10px);
 }
@@ -936,9 +940,16 @@ body.enhanced-display .float-btn:hover {
 .tab-sidebar {
     width: 200px;
     flex-shrink: 0;
+    position: sticky;
+    top: var(--r-sticky-top, 62px);
+    align-self: flex-start;
+    height: calc(100dvh - var(--r-sticky-top, 62px) - 86px);
+    max-height: calc(100dvh - var(--r-sticky-top, 62px) - 86px);
     overflow-y: auto;
     background: var(--bg-version);
     border-right: 1px solid var(--bg-version-border);
+    border-radius: var(--r-body-radius, 10px) 0 0 var(--r-body-radius, 10px);
+    -webkit-overflow-scrolling: touch;
 }
 
 .tab-sidebar-header {
@@ -1072,10 +1083,9 @@ body.enhanced-display .float-btn:hover {
 .tab-content {
     flex: 1;
     min-width: 0;
-    overflow-y: auto;
+    overflow: visible;
     padding: var(--r-tab-pad-t, 10px) var(--r-tab-pad-x, 36px) var(--r-tab-pad-b, 20px);
     touch-action: auto;
-    -webkit-overflow-scrolling: touch;
 }
 
 /* —— 版本卡片 —— */
@@ -1534,14 +1544,20 @@ body.dark-theme .section-body table tbody tr:hover {
 .doc-footer {
     border-top: 1px solid var(--bg-version-border);
     padding: var(--r-footer-pt, 12px) var(--r-page-pad-x, 32px) var(--r-footer-pb, 10px);
-    position: relative;
-    z-index: 2;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    z-index: 20;
     display: flex;
     justify-content: space-between;
     align-items: center;
     flex-wrap: wrap;
     gap: var(--r-footer-gap, 8px);
     box-sizing: border-box;
+    background: color-mix(in srgb, var(--bg-version) 72%, transparent);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
 }
 
 .doc-footer span {
@@ -1557,20 +1573,34 @@ body.dark-theme .section-body table tbody tr:hover {
    移动端适配（≤700px）
    ============================================================ */
 @media (max-width: 700px) {
+    .doc-nav {
+        position: static;
+        margin-bottom: 14px;
+    }
+
     .doc-body {
         flex-direction: column;
+        align-items: stretch;
     }
 
     .tab-sidebar {
         width: 100%;
         border-right: none;
         border-bottom: 1px solid var(--bg-version-border);
+        border-radius: var(--r-body-radius, 10px) var(--r-body-radius, 10px) 0 0;
         display: flex;
         flex-direction: row;
         align-items: center;
         overflow: hidden;
-        position: relative;
+        position: sticky;
+        top: 0;
+        height: auto;
+        max-height: none;
+        z-index: 25;
         padding-left: 6px;
+        background: var(--bg-version);
+        -webkit-backdrop-filter: blur(14px);
+        backdrop-filter: blur(14px);
     }
 
     .tab-sidebar-header {
@@ -1676,5 +1706,48 @@ body.dark-theme .section-body table tbody tr:hover {
     .section-body table {
         table-layout: fixed;
         word-break: break-word;
+    }
+}
+
+/* —— 文档缩略图 —— */
+.doc-figure-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin: 14px 0 18px;
+}
+
+.doc-figure {
+    margin: 14px 0 18px;
+    padding: 8px;
+    border: 1px solid var(--bg-version-border);
+    border-radius: 12px;
+    background: var(--bg-version);
+    text-align: center;
+}
+
+.doc-figure-grid .doc-figure {
+    margin: 0;
+}
+
+.doc-figure img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 8px;
+    border: 1px solid var(--bg-version-border);
+    background: rgba(255, 255, 255, 0.35);
+}
+
+.doc-figure figcaption {
+    margin-top: 7px;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+@media (max-width: 700px) {
+    .doc-figure-grid {
+        grid-template-columns: minmax(0, 1fr);
     }
 }

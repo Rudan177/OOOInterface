@@ -1,0 +1,1052 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#46c9c4">
+    <meta name="format-detection" content="telephone=no">
+    <title>OOOInterface 二次元形象方案征集</title>
+    <meta name="description" content="OOOInterface 二次元形象方案征集现已开启，期待你的原创设计。">
+    <style>
+        @font-face {
+            font-family: 'RUDAN';
+            src: url('../../font/RUDAN.otf') format('opentype');
+            font-style: normal;
+            font-weight: 900;
+            font-display: swap;
+        }
+
+        @font-face {
+            font-family: 'HMSC';
+            src: url('../../font/HarmonyOS_SansSC.ttf') format('truetype');
+            font-style: normal;
+            font-weight: 100 900;
+            font-display: swap;
+        }
+
+        :root {
+            --ink: #08241f;
+            --ink-soft: rgba(8, 36, 31, 0.74);
+            --ink-line: rgba(8, 36, 31, 0.34);
+            --cream: #fffdf4;
+            --lemon: #ffe36e;
+            --pink: #ffc2e0;
+            --ease: cubic-bezier(0.22, 1, 0.36, 1);
+            --serif: 'Noto Serif CJK SC', 'Noto Serif SC', 'Source Han Serif SC',
+                'Source Han Serif CN', 'Songti SC', 'STSong', 'SimSun', '宋体', serif;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html {
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+        }
+
+        html::-webkit-scrollbar,
+        body::-webkit-scrollbar {
+            display: none;
+            width: 0;
+            height: 0;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            min-height: 100svh;
+            color: var(--ink);
+            font-family: 'HMSC', 'HarmonyOS Sans SC', system-ui, -apple-system, sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            text-rendering: optimizeLegibility;
+            background-color: #45c8b8;
+            background-image:
+                radial-gradient(120% 85% at 16% 4%, rgba(255, 255, 255, 0.46) 0%, transparent 56%),
+                radial-gradient(95% 75% at 92% 100%, rgba(190, 255, 130, 0.42) 0%, transparent 62%),
+                linear-gradient(155deg, #95d7f6 0%, #68cfee 20%, #48cac8 46%, #3ec79d 70%, #58cf55 100%);
+            background-attachment: fixed;
+            background-size: cover;
+            overflow-x: hidden;
+        }
+
+        body.sheet-open {
+            overflow: hidden;
+        }
+
+        /* ===== 背景光效 ===== */
+        .glow {
+            position: fixed;
+            inset: -18%;
+            z-index: 0;
+            pointer-events: none;
+            background:
+                radial-gradient(circle at 30% 16%, rgba(255, 255, 246, 0.5) 0%, rgba(255, 250, 214, 0.16) 26%, transparent 54%),
+                radial-gradient(circle at 78% 84%, rgba(170, 255, 233, 0.26) 0%, transparent 52%);
+            filter: blur(14px);
+            animation: glowDrift 12s ease-in-out infinite alternate;
+        }
+
+        .glow::after {
+            content: '';
+            position: absolute;
+            inset: -20%;
+            background: linear-gradient(112deg,
+                    transparent 40%,
+                    rgba(255, 255, 250, 0.26) 50%,
+                    transparent 60%);
+            animation: sheenPass 4.6s cubic-bezier(0.4, 0, 0.2, 1) 0.25s both;
+        }
+
+        .grain {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            pointer-events: none;
+            opacity: 0.055;
+            mix-blend-mode: soft-light;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+        }
+
+        @keyframes glowDrift {
+            from {
+                opacity: 0.58;
+                transform: translate3d(-2%, 1%, 0) scale(1);
+            }
+
+            to {
+                opacity: 0.92;
+                transform: translate3d(2%, -1.5%, 0) scale(1.04);
+            }
+        }
+
+        @keyframes sheenPass {
+            from {
+                transform: translate3d(-125%, 0, 0);
+            }
+
+            to {
+                transform: translate3d(125%, 0, 0);
+            }
+        }
+
+        /* ===== 构图 ===== */
+        .poster {
+            position: relative;
+            z-index: 2;
+            min-height: 100vh;
+            min-height: 100svh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding:
+                max(clamp(24px, 4.8vh, 60px), env(safe-area-inset-top))
+                clamp(20px, 5vw, 64px)
+                max(clamp(20px, 4.2vh, 52px), env(safe-area-inset-bottom));
+            overflow: hidden;
+        }
+
+        /* 漫画集中线 */
+        .rays {
+            position: absolute;
+            left: 50%;
+            top: 46%;
+            width: 150vmax;
+            height: 150vmax;
+            transform: translate(-50%, -50%);
+            z-index: 0;
+            pointer-events: none;
+            opacity: 0.38;
+            background: repeating-conic-gradient(from 0deg at 50% 50%,
+                    rgba(255, 255, 255, 0.24) 0deg 1.6deg,
+                    transparent 1.6deg 9deg);
+            -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 0 24%, #000 52%, transparent 74%);
+            mask-image: radial-gradient(circle at 50% 50%, transparent 0 24%, #000 52%, transparent 74%);
+            animation: raysSpin 80s linear infinite;
+        }
+
+        @keyframes raysSpin {
+            to {
+                transform: translate(-50%, -50%) rotate(360deg);
+            }
+        }
+
+        /* 半调网点 */
+        .dots {
+            position: absolute;
+            z-index: 0;
+            width: clamp(150px, 26vw, 340px);
+            aspect-ratio: 1;
+            pointer-events: none;
+            background-image: radial-gradient(circle, rgba(8, 36, 31, 0.42) 2px, transparent 2.5px);
+            background-size: 15px 15px;
+        }
+
+        .dots-tr {
+            top: 0;
+            right: 0;
+            -webkit-mask-image: radial-gradient(circle at 100% 0%, #000 0 14%, transparent 68%);
+            mask-image: radial-gradient(circle at 100% 0%, #000 0 14%, transparent 68%);
+        }
+
+        .dots-bl {
+            left: 0;
+            bottom: 0;
+            -webkit-mask-image: radial-gradient(circle at 0% 100%, #000 0 14%, transparent 68%);
+            mask-image: radial-gradient(circle at 0% 100%, #000 0 14%, transparent 68%);
+        }
+
+        /* 顶部品牌 */
+        .brand {
+            position: relative;
+            z-index: 2;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.1em;
+            font-family: 'RUDAN', 'HMSC', sans-serif;
+            font-weight: 900;
+            font-size: clamp(32px, min(7.4vw, 5.6vh), 86px);
+            line-height: 1;
+            color: var(--ink);
+            animation: riseIn 0.95s var(--ease) 0.05s both;
+        }
+
+        .brand-mark {
+            display: block;
+            width: 1.32em;
+            height: auto;
+            flex: 0 0 auto;
+            margin-right: 0.04em;
+        }
+
+        .brand-word {
+            display: block;
+            letter-spacing: -0.015em;
+            white-space: nowrap;
+        }
+
+        /* 主体 */
+        .hero {
+            position: relative;
+            z-index: 2;
+            flex: 1 1 auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            padding: clamp(10px, 2.6vh, 34px) 0 clamp(8px, 2vh, 24px);
+            text-align: center;
+        }
+
+        .title {
+            position: relative;
+            margin: 0;
+            font-family: var(--serif);
+            font-weight: 900;
+            line-height: 1.03;
+            letter-spacing: 0.015em;
+            color: var(--ink);
+            text-shadow: 0 2px 0 rgba(255, 255, 255, 0.18);
+        }
+
+        .title .line {
+            display: block;
+            white-space: nowrap;
+            animation: titleIn 1.05s var(--ease) both;
+        }
+
+        .title .line-1 {
+            font-size: clamp(42px, min(13.6vw, 10.2vh), 172px);
+            animation-delay: 0.12s;
+        }
+
+        .title .line-2 {
+            font-size: clamp(50px, min(16.6vw, 12.4vh), 210px);
+            margin-top: 0.02em;
+            animation-delay: 0.24s;
+        }
+
+        /* 神秘形象卡片（？） */
+        .mystery {
+            position: absolute;
+            z-index: 3;
+            top: calc(-1.04 * clamp(70px, 9.4vw, 128px));
+            right: 0;
+            width: clamp(70px, 9.4vw, 128px);
+            aspect-ratio: 1;
+            display: grid;
+            place-items: center;
+            border: 3px solid var(--ink);
+            border-radius: 28%;
+            background: var(--pink);
+            box-shadow: 0.18em 0.18em 0 var(--ink);
+            font-family: var(--serif);
+            font-weight: 900;
+            font-size: clamp(38px, 5.6vw, 76px);
+            line-height: 1;
+            color: var(--ink);
+            transform: rotate(8deg);
+            animation: cardIn 0.9s var(--ease) 0.72s both;
+        }
+
+        .mystery::after {
+            content: '✦';
+            position: absolute;
+            right: -0.28em;
+            top: -0.34em;
+            font-size: 0.42em;
+            color: var(--lemon);
+            -webkit-text-stroke: 1.5px var(--ink);
+            transform: rotate(-10deg);
+        }
+
+        @keyframes cardIn {
+            from {
+                opacity: 0;
+                transform: rotate(24deg) scale(0.5);
+            }
+
+            to {
+                opacity: 1;
+                transform: rotate(8deg) scale(1);
+            }
+        }
+
+        /* 四角星 */
+        .spark {
+            position: absolute;
+            display: block;
+            color: var(--ink);
+            pointer-events: none;
+            animation: sparkFloat 5.5s ease-in-out infinite alternate;
+        }
+
+        .spark svg {
+            display: block;
+            width: 100%;
+            height: 100%;
+            fill: currentColor;
+        }
+
+        .spark-a {
+            width: clamp(20px, 3vw, 42px);
+            top: -0.32em;
+            right: clamp(-26px, -2vw, -8px);
+            opacity: 0.88;
+        }
+
+        .spark-b {
+            width: clamp(12px, 1.8vw, 24px);
+            left: clamp(-24px, -1.8vw, -8px);
+            bottom: 0.25em;
+            opacity: 0.62;
+            animation-delay: -2.2s;
+        }
+
+        @keyframes sparkFloat {
+            from {
+                transform: translateY(-3px) rotate(-8deg) scale(0.94);
+            }
+
+            to {
+                transform: translateY(4px) rotate(10deg) scale(1.06);
+            }
+        }
+
+        /* 开启贴纸 */
+        .status {
+            margin-top: clamp(14px, 2.6vh, 30px);
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4em;
+            padding: 0.22em 1em 0.26em;
+            border: 3px solid var(--ink);
+            border-radius: 999px;
+            background: var(--lemon);
+            color: var(--ink);
+            font-family: 'HMSC', sans-serif;
+            font-size: clamp(20px, min(3.2vw, 2.7vh), 42px);
+            font-weight: 900;
+            letter-spacing: 0.1em;
+            text-indent: 0.1em;
+            line-height: 1.2;
+            white-space: nowrap;
+            box-shadow: 0.16em 0.16em 0 var(--ink);
+            transform: rotate(-3deg);
+            animation: badgeIn 0.8s var(--ease) 0.6s both;
+            transition: transform 0.3s var(--ease);
+        }
+
+        .status:hover {
+            transform: rotate(0deg) scale(1.04);
+        }
+
+        .status-star {
+            font-size: 0.72em;
+            line-height: 1;
+        }
+
+        @keyframes badgeIn {
+            from {
+                opacity: 0;
+                transform: rotate(-3deg) translate3d(0, 14px, 0) scale(0.86);
+                filter: blur(6px);
+            }
+
+            to {
+                opacity: 1;
+                transform: rotate(-3deg) translate3d(0, 0, 0) scale(1);
+                filter: blur(0);
+            }
+        }
+
+        /* 漫画气泡按钮：征集需求 */
+        .req-btn {
+            --bubble-bg: var(--cream);
+            position: relative;
+            margin-top: clamp(16px, 2.8vh, 32px);
+            display: inline-flex;
+            align-items: center;
+            gap: 0.36em;
+            padding: 0.34em 0.95em 0.38em 1.02em;
+            border: 3px solid var(--ink);
+            border-radius: 0.9em;
+            background: var(--bubble-bg);
+            color: var(--ink);
+            font-family: 'HMSC', sans-serif;
+            font-size: clamp(21px, min(3.3vw, 2.8vh), 44px);
+            font-weight: 900;
+            line-height: 1.2;
+            letter-spacing: 0.08em;
+            cursor: pointer;
+            box-shadow: 0.17em 0.17em 0 var(--ink);
+            transform: rotate(1.5deg);
+            transform-origin: center;
+            -webkit-tap-highlight-color: transparent;
+            animation: bubbleIn 0.85s var(--ease) 0.7s both;
+            transition:
+                transform 0.25s var(--ease),
+                box-shadow 0.25s var(--ease),
+                background 0.25s ease;
+        }
+
+        .req-btn::after {
+            content: '';
+            position: absolute;
+            left: 1.05em;
+            bottom: -0.46em;
+            width: 0.78em;
+            height: 0.78em;
+            background: var(--bubble-bg);
+            border-right: 3px solid var(--ink);
+            border-bottom: 3px solid var(--ink);
+            border-bottom-right-radius: 0.16em;
+            transform: rotate(45deg) skew(10deg, 10deg);
+            transition: background 0.25s ease;
+        }
+
+        .req-btn:hover {
+            --bubble-bg: #ffffff;
+            transform: rotate(1.5deg) translate(-2px, -2px);
+            box-shadow: 0.24em 0.24em 0 var(--ink);
+        }
+
+        .req-btn:active {
+            transform: rotate(1.5deg) translate(0.08em, 0.08em);
+            box-shadow: 0.08em 0.08em 0 var(--ink);
+        }
+
+        .req-btn:focus-visible {
+            outline: 3px solid var(--ink);
+            outline-offset: 5px;
+        }
+
+        .req-plus {
+            display: inline-block;
+            font-family: 'RUDAN', 'HMSC', sans-serif;
+            font-size: 1.02em;
+            line-height: 1;
+            transition: transform 0.35s var(--ease);
+        }
+
+        .req-btn[aria-expanded="true"] .req-plus {
+            transform: rotate(45deg);
+        }
+
+        @keyframes bubbleIn {
+            from {
+                opacity: 0;
+                transform: rotate(1.5deg) translate3d(0, 16px, 0) scale(0.86);
+                filter: blur(6px);
+            }
+
+            to {
+                opacity: 1;
+                transform: rotate(1.5deg) translate3d(0, 0, 0) scale(1);
+                filter: blur(0);
+            }
+        }
+
+        /* 投稿地址（留空，等待填写） */
+        .submit {
+            position: relative;
+            z-index: 2;
+            display: inline-flex;
+            align-items: center;
+            gap: clamp(10px, 1.5vw, 20px);
+            max-width: 100%;
+            margin-top: clamp(8px, 1.8vh, 22px);
+            padding: clamp(10px, 1.5vh, 16px) clamp(16px, 2.4vw, 30px);
+            border-radius: 24px;
+            background: rgba(255, 255, 255, 0.32);
+            border: 2px solid rgba(255, 255, 255, 0.62);
+            box-shadow:
+                0 16px 44px rgba(4, 42, 41, 0.12),
+                inset 0 1px 0 rgba(255, 255, 255, 0.48);
+            -webkit-backdrop-filter: blur(16px) saturate(130%);
+            backdrop-filter: blur(16px) saturate(130%);
+            animation: riseIn 0.9s var(--ease) 0.86s both;
+        }
+
+        .submit-label {
+            flex: 0 0 auto;
+            font-size: clamp(18px, min(2.5vw, 2.1vh), 33px);
+            font-weight: 900;
+            letter-spacing: 0.1em;
+            color: var(--ink);
+            white-space: nowrap;
+        }
+
+        .submit-address {
+            display: inline-flex;
+            align-items: center;
+            min-width: clamp(100px, min(28vw, 23vh), 330px);
+            min-height: 1.55em;
+            padding: 0 0.15em 0.1em;
+            border-bottom: 3px dashed var(--ink-line);
+            font-size: clamp(18px, min(2.5vw, 2.1vh), 33px);
+            font-weight: 700;
+            letter-spacing: 0.02em;
+            line-height: 1.35;
+            color: var(--ink);
+            word-break: break-all;
+            overflow-wrap: anywhere;
+        }
+
+        .submit-address a {
+            color: inherit;
+            text-decoration: none;
+            border-bottom: 3px solid var(--ink);
+            padding-bottom: 1px;
+        }
+
+        .submit-address a:hover {
+            opacity: 0.68;
+        }
+
+        /* 落款 */
+        .sign {
+            position: relative;
+            z-index: 2;
+            align-self: flex-end;
+            margin-top: clamp(14px, 3vh, 34px);
+            display: flex;
+            align-items: baseline;
+            gap: 0.42em;
+            font-family: 'RUDAN', 'HMSC', sans-serif;
+            font-size: clamp(18px, min(3vw, 2.2vh), 38px);
+            font-weight: 900;
+            line-height: 1;
+            letter-spacing: -0.01em;
+            color: var(--ink);
+            white-space: nowrap;
+            animation: riseIn 0.9s var(--ease) 0.96s both;
+        }
+
+        .sign-license {
+            font-family: var(--serif);
+            font-size: 0.5em;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            opacity: 0.84;
+        }
+
+        /* ===== 入场动画 ===== */
+        @keyframes riseIn {
+            from {
+                opacity: 0;
+                transform: translate3d(0, 16px, 0);
+                filter: blur(8px);
+            }
+
+            to {
+                opacity: 1;
+                transform: none;
+                filter: blur(0);
+            }
+        }
+
+        @keyframes titleIn {
+            from {
+                opacity: 0;
+                transform: translate3d(0, 26px, 0) scale(0.965);
+                filter: blur(14px);
+            }
+
+            to {
+                opacity: 1;
+                transform: none;
+                filter: blur(0);
+            }
+        }
+
+        /* ===== 征集需求面板 ===== */
+        .sheet {
+            position: fixed;
+            inset: 0;
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: max(18px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom));
+            background: rgba(4, 34, 29, 0.46);
+            -webkit-backdrop-filter: blur(14px) saturate(125%);
+            backdrop-filter: blur(14px) saturate(125%);
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.32s var(--ease), visibility 0s linear 0.32s;
+        }
+
+        .sheet.open {
+            opacity: 1;
+            visibility: visible;
+            transition: opacity 0.32s var(--ease), visibility 0s linear 0s;
+        }
+
+        .sheet-card {
+            position: relative;
+            width: min(94vw, 860px);
+            max-height: 90vh;
+            max-height: 90svh;
+            overflow-y: auto;
+            padding: clamp(20px, 3.6vw, 44px) clamp(18px, 3.8vw, 46px) clamp(20px, 3.4vw, 40px);
+            border: 3px solid var(--ink);
+            border-radius: 32px;
+            background: var(--cream);
+            color: var(--ink);
+            box-shadow: 0.4em 0.4em 0 var(--ink), 0 30px 80px rgba(0, 0, 0, 0.26);
+            transform: translate3d(0, 34px, 0) scale(0.94) rotate(-1.2deg);
+            opacity: 0;
+            transition:
+                transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+                opacity 0.3s ease;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+        }
+
+        .sheet-card::-webkit-scrollbar {
+            display: none;
+        }
+
+        .sheet.open .sheet-card {
+            transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+            opacity: 1;
+        }
+
+        .sheet-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 150px;
+            height: 150px;
+            border-radius: 0 29px 0 0;
+            pointer-events: none;
+            opacity: 0.55;
+            background-image: radial-gradient(circle, rgba(8, 36, 31, 0.4) 2px, transparent 2.5px);
+            background-size: 14px 14px;
+            -webkit-mask-image: radial-gradient(circle at 100% 0%, #000 0 12%, transparent 68%);
+            mask-image: radial-gradient(circle at 100% 0%, #000 0 12%, transparent 68%);
+        }
+
+        .sheet-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            margin-bottom: clamp(12px, 2vw, 22px);
+        }
+
+        .sheet-title {
+            margin: 0;
+            font-family: var(--serif);
+            font-size: clamp(34px, min(5.6vw, 6.4vh), 62px);
+            font-weight: 900;
+            line-height: 1.08;
+            letter-spacing: 0.04em;
+        }
+
+        .sheet-close {
+            flex: 0 0 auto;
+            width: clamp(44px, 5.2vw, 60px);
+            height: clamp(44px, 5.2vw, 60px);
+            display: grid;
+            place-items: center;
+            padding: 0;
+            border: 3px solid var(--ink);
+            border-radius: 50%;
+            background: var(--ink);
+            color: var(--cream);
+            font-family: 'HMSC', sans-serif;
+            font-size: clamp(20px, 2.6vw, 30px);
+            font-weight: 900;
+            line-height: 1;
+            cursor: pointer;
+            box-shadow: 0.14em 0.14em 0 rgba(8, 36, 31, 0.28);
+            -webkit-tap-highlight-color: transparent;
+            transition: transform 0.25s var(--ease), background 0.25s;
+        }
+
+        .sheet-close:hover {
+            transform: rotate(90deg) scale(1.06);
+            background: #0d3b33;
+        }
+
+        .sheet-close:focus-visible {
+            outline: 3px solid var(--ink);
+            outline-offset: 4px;
+        }
+
+        .req-list {
+            margin: 0;
+            padding: 0;
+            list-style: none;
+        }
+
+        .req-list li {
+            display: grid;
+            grid-template-columns: auto minmax(0, 1fr);
+            align-items: center;
+            gap: clamp(12px, 1.8vw, 20px);
+            padding: clamp(12px, 1.9vh, 20px) 0;
+            border-top: 2px dashed rgba(8, 36, 31, 0.26);
+            font-size: clamp(19px, min(2.6vw, 2.5vh), 30px);
+            font-weight: 800;
+            line-height: 1.42;
+            letter-spacing: 0.01em;
+        }
+
+        .req-list li:first-child {
+            border-top: 0;
+            padding-top: 0;
+        }
+
+        .req-no {
+            display: grid;
+            place-items: center;
+            min-width: 1.85em;
+            height: 1.85em;
+            padding: 0 0.3em;
+            border: 3px solid var(--ink);
+            border-radius: 0.62em;
+            background: var(--lemon);
+            font-family: 'RUDAN', 'HMSC', sans-serif;
+            font-size: 0.78em;
+            line-height: 1;
+            box-shadow: 0.12em 0.12em 0 var(--ink);
+            transform: rotate(-3deg);
+        }
+
+        .req-list li:nth-child(even) .req-no {
+            background: var(--pink);
+            transform: rotate(3deg);
+        }
+
+        /* ===== 响应式 ===== */
+        @media (max-width: 640px) {
+            .brand {
+                font-size: clamp(30px, 9.4vw, 46px);
+            }
+
+            .title .line-1 {
+                font-size: clamp(40px, 14vw, 76px);
+            }
+
+            .title .line-2 {
+                font-size: clamp(50px, 17.4vw, 96px);
+            }
+
+            .mystery {
+                width: clamp(56px, 16vw, 74px);
+                font-size: clamp(30px, 9vw, 42px);
+                right: 0;
+                top: calc(-1.06 * clamp(56px, 16vw, 74px));
+            }
+
+            .submit {
+                border-radius: 20px;
+                max-width: 94vw;
+            }
+
+            .submit-address {
+                min-width: min(44vw, 200px);
+            }
+
+            .sheet {
+                align-items: flex-end;
+                padding: 12px 10px max(12px, env(safe-area-inset-bottom));
+            }
+
+            .sheet-card {
+                width: 100%;
+                max-height: 88svh;
+                border-radius: 28px;
+                box-shadow: 0.26em 0.26em 0 var(--ink);
+            }
+        }
+
+        @media (max-height: 640px) and (orientation: landscape) {
+            .poster {
+                padding: 12px 20px;
+            }
+
+            .brand {
+                font-size: clamp(22px, 5.4vh, 40px);
+            }
+
+            .hero {
+                padding: 6px 0;
+            }
+
+            .title .line-1 {
+                font-size: clamp(30px, 9.8vh, 64px);
+            }
+
+            .title .line-2 {
+                font-size: clamp(36px, 12vh, 78px);
+            }
+
+            .mystery {
+                width: clamp(46px, 12vh, 70px);
+                font-size: clamp(26px, 7vh, 40px);
+                top: calc(-1.4 * clamp(46px, 12vh, 70px));
+                right: 0;
+            }
+
+            .status {
+                margin-top: 6px;
+                padding: 0.18em 0.9em 0.22em;
+                font-size: clamp(15px, 4.2vh, 22px);
+                box-shadow: 0.14em 0.14em 0 var(--ink);
+            }
+
+            .req-btn {
+                margin-top: 7px;
+                padding: 0.26em 0.85em 0.3em 0.9em;
+                font-size: clamp(16px, 4.6vh, 24px);
+                box-shadow: 0.15em 0.15em 0 var(--ink);
+            }
+
+            .req-btn::after {
+                bottom: -0.4em;
+                width: 0.68em;
+                height: 0.68em;
+            }
+
+            .submit {
+                margin-top: 5px;
+                padding: 5px 14px;
+                border-radius: 14px;
+            }
+
+            .submit-label,
+            .submit-address {
+                font-size: clamp(14px, 3.8vh, 20px);
+            }
+
+            .submit-address {
+                min-width: 120px;
+            }
+
+            .sign {
+                margin-top: 6px;
+                font-size: clamp(14px, 4vh, 22px);
+            }
+
+            .sheet-card {
+                padding: 16px 22px;
+            }
+
+            .sheet-title {
+                font-size: clamp(26px, 7vh, 40px);
+            }
+
+            .req-list li {
+                padding: 8px 0;
+                font-size: clamp(14px, 4.2vh, 20px);
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+
+            .glow,
+            .glow::after,
+            .rays,
+            .spark,
+            .brand,
+            .title .line,
+            .mystery,
+            .status,
+            .req-btn,
+            .submit,
+            .sign {
+                animation: none !important;
+            }
+
+            .sheet,
+            .sheet-card,
+            .req-btn,
+            .req-btn::after,
+            .req-plus,
+            .status {
+                transition-duration: 0.001ms !important;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="glow" aria-hidden="true"></div>
+    <div class="grain" aria-hidden="true"></div>
+
+    <main class="poster">
+        <div class="rays" aria-hidden="true"></div>
+        <div class="dots dots-tr" aria-hidden="true"></div>
+        <div class="dots dots-bl" aria-hidden="true"></div>
+
+        <header class="brand">
+            <img class="brand-mark" src="../../images/logo/blk.png" alt="" width="120" height="89" draggable="false">
+            <span class="brand-word">OOOInterface</span>
+        </header>
+
+        <section class="hero">
+            <h1 class="title">
+                <span class="line line-1">二次元形象</span>
+                <span class="line line-2">
+                    方案征集
+                    <span class="spark spark-a" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M12 0c.7 6.2 5.1 10.6 12 12-6.9 1.4-11.3 5.8-12 12-.7-6.2-5.1-10.6-12-12C6.9 10.6 11.3 6.2 12 0Z"/></svg>
+                    </span>
+                    <span class="spark spark-b" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M12 0c.7 6.2 5.1 10.6 12 12-6.9 1.4-11.3 5.8-12 12-.7-6.2-5.1-10.6-12-12C6.9 10.6 11.3 6.2 12 0Z"/></svg>
+                    </span>
+                </span>
+                <span class="mystery" aria-hidden="true">?</span>
+            </h1>
+
+            <div class="status">
+                <span class="status-star" aria-hidden="true">✦</span>
+                现已开启
+                <span class="status-star" aria-hidden="true">✦</span>
+            </div>
+
+            <button class="req-btn" id="reqBtn" type="button" aria-expanded="false" aria-controls="reqSheet">
+                <span>征集需求</span>
+                <span class="req-plus" aria-hidden="true">+</span>
+            </button>
+        </section>
+
+        <!-- 投稿地址：把地址填在下面 span 里即可（也可以直接放 <a> 链接） -->
+        <section class="submit" aria-label="投稿地址">
+            <span class="submit-label">投稿地址</span>
+            <span class="submit-address" id="submit-address"><!-- 在此填写投稿地址，例如：<a href="https://example.com" target="_blank" rel="noopener">https://example.com</a> --></span>
+        </section>
+
+        <footer class="sign">
+            <span class="sign-by">ByRUDAN</span>
+            <span class="sign-license">ABCD-26W08A</span>
+        </footer>
+    </main>
+
+    <!-- 征集需求面板 -->
+    <div class="sheet" id="reqSheet" aria-hidden="true">
+        <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="reqTitle">
+            <div class="sheet-head">
+                <h2 class="sheet-title" id="reqTitle">征集需求</h2>
+                <button class="sheet-close" id="reqClose" type="button" aria-label="关闭征集需求">✕</button>
+            </div>
+            <ol class="req-list">
+                <li>
+                    <span class="req-no">01</span>
+                    <span>作品必须为原创，由投稿者独立完成。</span>
+                </li>
+                <li>
+                    <span class="req-no">02</span>
+                    <span>严禁抄袭、照搬、套作或与他人作品雷同。</span>
+                </li>
+                <li>
+                    <span class="req-no">03</span>
+                    <span>不得使用未授权素材，不得代笔或套用模板。</span>
+                </li>
+                <li>
+                    <span class="req-no">04</span>
+                    <span>形象需契合 OOOInterface，风格不限，创意优先。</span>
+                </li>
+                <li>
+                    <span class="req-no">05</span>
+                    <span>涉及侵权或违规将取消资格，责任由投稿者承担。</span>
+                </li>
+            </ol>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            var sheet = document.getElementById('reqSheet');
+            var openBtn = document.getElementById('reqBtn');
+            var closeBtn = document.getElementById('reqClose');
+            var body = document.body;
+
+            function openSheet() {
+                sheet.classList.add('open');
+                sheet.setAttribute('aria-hidden', 'false');
+                openBtn.setAttribute('aria-expanded', 'true');
+                body.classList.add('sheet-open');
+                closeBtn.focus();
+            }
+
+            function closeSheet() {
+                if (!sheet.classList.contains('open')) return;
+                sheet.classList.remove('open');
+                sheet.setAttribute('aria-hidden', 'true');
+                openBtn.setAttribute('aria-expanded', 'false');
+                body.classList.remove('sheet-open');
+                openBtn.focus();
+            }
+
+            openBtn.addEventListener('click', function () {
+                if (sheet.classList.contains('open')) {
+                    closeSheet();
+                } else {
+                    openSheet();
+                }
+            });
+
+            closeBtn.addEventListener('click', closeSheet);
+
+            sheet.addEventListener('click', function (e) {
+                if (e.target === sheet) closeSheet();
+            });
+
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape') closeSheet();
+            });
+        })();
+    </script>
+</body>
+
+</html>

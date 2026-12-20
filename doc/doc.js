@@ -57,8 +57,6 @@
                 scrollWrap.scrollLeft = this.offsetLeft - scrollWrap.clientWidth / 2 + this.offsetWidth / 2;
             }
             if (body.classList.contains('merge-mode')) {
-                // Temporarily unlock for scrollIntoView
-                content.style.overflowY = 'auto';
                 document.getElementById('sec-' + idx).scrollIntoView({ behavior: 'smooth', block: 'start' });
             } else {
                 btns.forEach(function (b) { b.classList.remove('active'); });
@@ -197,8 +195,7 @@
             toggle.classList.add('active');
             toggle.innerHTML = '<svg viewBox="0 0 20 20"><line x1="4" y1="6" x2="16" y2="6"/><line x1="4" y1="14" x2="16" y2="14"/><line x1="10" y1="6" x2="10" y2="14"/></svg>';
 
-            content.style.overflowY = 'auto';
-            content.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            initCodeBlocks();
 
             observer = new IntersectionObserver(function (entries) {
                 entries.forEach(function (entry) {
@@ -385,479 +382,39 @@
         });
     })();
 
-    // --- 自定义虚拟滚动系统（手动控制所有元素变换） ---
+    // --- 原生滚动：只做页脚对齐与侧栏吸附位置同步 ---
     (function () {
-        var bodyEl = document.querySelector('.doc-body');
-        var metaEl = document.getElementById('docMeta');
-        var contentEl = document.getElementById('tabContent');
+        var pageEl = document.querySelector('.doc-page');
         var navEl = document.querySelector('.doc-nav');
-        var headEl = document.querySelector('.doc-head');
-        var h1El = document.querySelector('.doc-head h1');
-        var subtitleEl = document.querySelector('.doc-subtitle');
         var footerEl = document.querySelector('.doc-footer');
 
-        // 禁用浏览器原生滚动
-        document.documentElement.style.overflow = 'hidden';
-        document.body.style.overflow = 'hidden';
-        document.body.style.height = '100%';
-
-        // 虚拟滚动参数
-        var LERP = 0.12;
-        var VELOCITY_DECAY = 0.92;
-        var SCROLL_DISTANCE = 440;
-        var SCROLLED_NAV_GAP = 24;
-
-        // 状态
-        var vScroll = 0;
-        var targetVScroll = 0;
-        var contentScroll = 0;
-        var inputVelocity = 0;
-        var isAnimating = false;
-        var animGen = 0;
-        var rafId = null;
-        var touchStartY = 0;
-        var scrollToTopGen = 0; // 记录回顶动画的代次，用于结束时保留正确高度
-
-        // Body 平滑过渡到 fixed
-        var bodyFixed = false;
-        var bodyFixedStartTop = 0;
-        var bodyFixedStartScroll = 0;
-
-        // h1 固定定位初始位置
-        var h1FixLeft = 0;
-        var h1FixTop = 0;
-
-        // h1 占位元素
-        var h1Spacer = document.createElement('div');
-        h1Spacer.style.pointerEvents = 'none';
-        h1Spacer.style.flexShrink = '0';
-        h1Spacer.style.marginBottom = '6px';
-        headEl.insertBefore(h1Spacer, h1El.nextSibling);
-
-        // 内容区域最大可溢出滚动
-        function getMaxContentScroll() {
-            return Math.max(0, contentEl.scrollHeight - contentEl.clientHeight);
-        }
-        function getMaxVScroll() {
-            return SCROLL_DISTANCE + getMaxContentScroll();
-        }
-
-        // 记录 body 初始位置尺寸
-        var bodyInitLeft = '0px';
-        var bodyInitWidth = '100%';
-        function updateBodyRect() {
-            var page = document.querySelector('.doc-page');
-            var pr = page.getBoundingClientRect();
-            var pl = parseInt(getComputedStyle(page).paddingLeft) || 32;
-            bodyInitLeft = (pr.left + pl) + 'px';
-            bodyInitWidth = (pr.width - pl * 2) + 'px';
-        }
-        updateBodyRect();
-        window.__syncBodyFixedWidth = function () {
-            if (!bodyFixed) return;
-            var bp = document.querySelector('.doc-page');
-            var bpr = bp.getBoundingClientRect();
-            var bpad = parseInt(getComputedStyle(bp).paddingLeft) || 32;
-            bodyEl.style.left = (bpr.left + bpad) + 'px';
-            bodyEl.style.width = (bpr.width - bpad * 2) + 'px';
-            render();
-        };
-        // 记录 h1 初始固定位置，并立即设为 fixed + 占位
-        var h1InitRect = h1El.getBoundingClientRect();
-        h1FixLeft = h1InitRect.left;
-        h1FixTop = h1InitRect.top;
-        h1Spacer.style.height = h1El.offsetHeight + 'px';
-        h1El.style.position = 'fixed';
-        h1El.style.left = h1FixLeft + 'px';
-        h1El.style.top = h1FixTop + 'px';
-        h1El.style.margin = '0';
-
-        // footer 常驻底部
-        var footerFixedInitLeft = '';
-        var footerFixedInitWidth = '';
-        var pageRect = document.querySelector('.doc-page').getBoundingClientRect();
-        footerFixedInitLeft = pageRect.left + 'px';
-        footerFixedInitWidth = pageRect.width + 'px';
-        footerEl.style.position = 'fixed';
-        footerEl.style.bottom = '0';
-        footerEl.style.left = footerFixedInitLeft;
-        footerEl.style.width = footerFixedInitWidth;
-        footerEl.style.zIndex = '20';
-        footerEl.style.margin = '0';
-
-        // --- 触控状态（位置跟踪模式） ---
-        var touchTracking = false;
-        var touchStartScroll = 0;
-        var lastTouchY = 0;
-        var lastTouchTime = 0;
-        var releaseVelocity = 0;
-
-        // --- 输入事件 ---
-        function onWheel(e) {
-            e.preventDefault();
-            inputVelocity += e.deltaY * 0.10;
-            startAnim();
-        }
-
-        function onTouchStart(e) {
-            var target = e.target;
-            var mergeBtn = document.getElementById('mergeToggle');
-            if ((nav && nav.contains(target)) || (mergeBtn && mergeBtn.contains(target))) {
-                touchTracking = false;
-                return;
-            }
-            // 触摸在侧边栏按钮上时，不拦截（让点击正常工作）
-            if (target.closest('.tab-sidebar-btn')) {
-                touchTracking = false;
-                return;
-            }
-            e.preventDefault();
-            touchTracking = true;
-            touchStartY = e.touches[0].clientY;
-            touchStartScroll = targetVScroll;
-            lastTouchY = touchStartY;
-            lastTouchTime = Date.now();
-            inputVelocity = 0;
-            releaseVelocity = 0;
-            startAnim();
-        }
-        function onTouchMove(e) {
-            if (!touchTracking) return;
-            var curY = e.touches[0].clientY;
-            // 1.0 倍率：更跟手，1.5 倍率过高导致漂移
-            var dy = (touchStartY - curY) * 1.5;
-            targetVScroll = touchStartScroll + dy;
-            targetVScroll = Math.max(0, Math.min(getMaxVScroll(), targetVScroll));
-
-            var now = Date.now();
-            var dt = Math.max(now - lastTouchTime, 1);
-            // 速度计算：归一化到 px/frame（≈16ms），放大系数改为 0.5 避免惯性过大
-            releaseVelocity = (lastTouchY - curY) / dt * 16;
-            lastTouchY = curY;
-            lastTouchTime = now;
-
-            startAnim();
-            e.preventDefault();
-        }
-        function onTouchEnd() {
-            if (!touchTracking) return;
-            touchTracking = false;
-            inputVelocity = releaseVelocity * 0.8;
-            releaseVelocity = 0;
-            startAnim();
-        }
-
-        function onKeyDown(e) {
-            var delta = 0;
-            if (e.key === 'ArrowDown' || (e.key === ' ' && e.target === document.body)) { delta = 40; e.preventDefault(); }
-            else if (e.key === 'ArrowUp') { delta = -40; e.preventDefault(); }
-            else if (e.key === 'PageDown') { delta = 200; e.preventDefault(); }
-            else if (e.key === 'PageUp') { delta = -200; e.preventDefault(); }
-            else if (e.key === 'Home') { targetVScroll = 0; e.preventDefault(); }
-            else if (e.key === 'End') { targetVScroll = getMaxVScroll(); e.preventDefault(); }
-            if (delta !== 0) {
-                targetVScroll += delta;
-                targetVScroll = Math.max(0, Math.min(getMaxVScroll(), targetVScroll));
-                startAnim();
-            }
-        }
-
-        // --- 回顶函数 ---
-        window.scrollToTop = function() {
-            if (rafId !== null) cancelAnimationFrame(rafId);
-            rafId = null;
-            isAnimating = false;
-            animGen++;
-            var storedVScroll = vScroll;
-            // 保存当前 bodyFixed 状态
-            var wasBodyFixed = bodyFixed;
-            vScroll = 0;
-            targetVScroll = 0;
-            contentScroll = 0;
-            inputVelocity = 0;
-            bodyFixed = false;
-            bodyFixedStartTop = 0;
-            bodyFixedStartScroll = 0;
-            bodyEl.style.position = '';
-            bodyEl.style.top = '';
-            bodyEl.style.left = '';
-            bodyEl.style.width = '';
-            bodyEl.style.height = '';
-            bodyEl.style.overflow = '';
-            contentEl.style.overflowY = 'hidden';
-            contentEl.scrollTop = 0;
-            h1El.style.position = '';
-            h1El.style.left = '';
-            h1El.style.top = '';
-            h1El.style.opacity = '';
-            h1El.style.pointerEvents = 'none';
-            h1El.style.transform = '';
-            h1Spacer.style.height = h1El.offsetHeight + 'px';
-            (function() {
-                h1El.style.position = 'fixed';
-                var rect = h1El.getBoundingClientRect();
-                h1FixLeft = rect.left;
-                h1FixTop = rect.top;
-                h1Spacer.style.height = h1El.offsetHeight + 'px';
-                h1El.style.left = h1FixLeft + 'px';
-                h1El.style.top = h1FixTop + 'px';
-                render();
-                initCodeBlocks();
-                // 开始回顶动画：保持 bodyFixed 在固定状态，内容在框内平滑滚回顶部
-                vScroll = storedVScroll;
-                targetVScroll = 0;
-                bodyFixed = wasBodyFixed;  // 与切换前保持一致
-                bodyFixedStartScroll = SCROLL_DISTANCE;
-                bodyFixedStartTop = bodyEl.getBoundingClientRect().top;
-                scrollToTopGen = animGen; // 标记本轮动画归属
-                isAnimating = true;
-                rafId = requestAnimationFrame(tick);
-            })();
+        window.scrollToTop = function () {
+            window.scrollTo({ top: 0, behavior: 'auto' });
         };
 
-        // --- 动画循环 ---
-        function startAnim() {
-            if (isAnimating) return;
-            isAnimating = true;
-            rafId = requestAnimationFrame(tick);
+        function layoutChrome() {
+            if (!pageEl || !footerEl) return;
+            var rect = pageEl.getBoundingClientRect();
+            var pad = parseFloat(getComputedStyle(pageEl).paddingLeft) || 32;
+            footerEl.style.left = (rect.left + pad) + 'px';
+            footerEl.style.width = (rect.width - pad * 2) + 'px';
+
+            var navH = navEl ? navEl.offsetHeight : 36;
+            var mobile = window.innerWidth <= 700;
+            document.documentElement.style.setProperty(
+                '--r-sticky-top',
+                mobile ? '0px' : (10 + navH + 14) + 'px'
+            );
         }
 
-        function tick() {
-            var thisGen = animGen;
-            if (!isAnimating) return;
-            if (touchTracking) {
-                vScroll = targetVScroll;
-            } else {
-                if (Math.abs(inputVelocity) > 0.5) {
-                    targetVScroll += inputVelocity;
-                    inputVelocity *= VELOCITY_DECAY;
-                    targetVScroll = Math.max(0, Math.min(getMaxVScroll(), targetVScroll));
-                }
-                var diff = targetVScroll - vScroll;
-                var currentLERP = diff < 0 ? LERP * 1.8 : LERP;
-                if (Math.abs(diff) < 0.5 && Math.abs(inputVelocity) < 0.5) {
-                    vScroll = targetVScroll;
-                    // 动画结束时，若回到顶部则彻底清理 bodyFixed 状态
-                    if (vScroll < 1) {
-                        // 先保留当前非固定高度（避免渲染时 body height 跳变）
-                        var cs = getComputedStyle(document.documentElement);
-                        var ftGap = parseFloat(cs.getPropertyValue('--r-body-ft-gap')) || 20;
-                        var initFooterH = footerEl.offsetHeight || 24;
-                        var bodyRectNow = bodyEl.getBoundingClientRect();
-                        var initMaxH = window.innerHeight - bodyRectNow.top - initFooterH - ftGap;
-                        var topHeight = Math.max(initMaxH, 200);
-                        // 清除所有 bodyFixed 状态和样式
-                        bodyFixed = false;
-                        bodyFixedStartTop = 0;
-                        bodyFixedStartScroll = 0;
-                        bodyEl.style.position = '';
-                        bodyEl.style.top = '';
-                        contentEl.style.overflowY = 'hidden';
-                        contentEl.scrollTop = 0;
-                        contentScroll = 0;
-                        // 立即设置正确的非固定高度，避免渲染时出现高度跳变
-                        bodyEl.style.height = topHeight + 'px';
-                    }
-                    render();
-                    isAnimating = false;
-                    return;
-                }
-                vScroll += diff * currentLERP;
-            }
-            render();
-            rafId = requestAnimationFrame(tick);
-        }
-
-        // --- 渲染核心 ---
-        function render() {
-            var thisGen = animGen;
-            var p = Math.min(vScroll / SCROLL_DISTANCE, 1);
-            var ep = 1 - Math.pow(1 - p, 2);
-            if (thisGen !== animGen) return;
-
-            // ————— 未滚动 / 回到顶部时 —————
-            if (ep < 0.001) {
-                navEl.style.marginBottom = '';
-                headEl.style.paddingBottom = '';
-                headEl.style.marginBottom = '';
-                headEl.style.borderBottomColor = '';
-
-                metaEl.style.transform = '';
-                metaEl.style.opacity = '';
-                metaEl.style.marginBottom = '';
-                subtitleEl.style.opacity = '';
-                subtitleEl.style.transform = '';
-                subtitleEl.style.pointerEvents = '';
-
-                h1El.style.zIndex = '1';
-                h1El.style.pointerEvents = 'none';
-                h1El.style.left = h1FixLeft + 'px';
-                h1El.style.top = h1FixTop + 'px';
-                h1El.style.transform = 'scale(1)';
-
-                if (bodyFixed) {
-                    var cs = getComputedStyle(document.documentElement);
-                    bodyEl.style.left = bodyInitLeft;
-                    bodyEl.style.width = bodyInitWidth;
-                    var bVh = window.innerHeight;
-                    var bNavH = navEl.offsetHeight || 36;
-                    var bFooterH = footerEl.offsetHeight || 24;
-                    var bTargetTop = 10 + bNavH + SCROLLED_NAV_GAP;
-                    var bProg = (vScroll - bodyFixedStartScroll) /
-                                (Math.max(SCROLL_DISTANCE - bodyFixedStartScroll, 1));
-                    var bSp = Math.min(Math.max(bProg, 0), 1);
-                    var bSmoothTop = bodyFixedStartTop + (bTargetTop - bodyFixedStartTop) * bSp;
-                    bodyEl.style.top = bSmoothTop + 'px';
-                    var bAvailH = bVh - bSmoothTop - bFooterH - (parseFloat(cs.getPropertyValue('--r-body-ft-gap')) || 20);
-                    bodyEl.style.height = Math.max(bAvailH, 200) + 'px';
-                    bodyEl.style.overflow = 'hidden';
-                } else {
-                    var cs = getComputedStyle(document.documentElement);
-                    var initFtGap = parseFloat(cs.getPropertyValue('--r-body-ft-gap')) || 20;
-                    initFtGap = isNaN(initFtGap) ? 20 : initFtGap;
-                    var initFooterH = footerEl.offsetHeight || 24;
-                    var bodyRect = bodyEl.getBoundingClientRect();
-                    var initMaxH = window.innerHeight - bodyRect.top - initFooterH - initFtGap;
-                    bodyEl.style.height = Math.max(initMaxH, 200) + 'px';
-                    bodyEl.style.overflow = 'hidden';
-                    contentEl.style.overflowY = 'hidden';
-                    contentEl.scrollTop = 0;
-                    contentScroll = 0;
-                }
-                return;
-            }
-
-            // ————— 滚动中 —————
-            var rootCS = getComputedStyle(document.documentElement);
-            var rNavMb = parseFloat(rootCS.getPropertyValue('--r-nav-mb')) || 40;
-            var rHeadPb = parseFloat(rootCS.getPropertyValue('--r-head-pb')) || 22;
-            var rHeadMb = parseFloat(rootCS.getPropertyValue('--r-head-mb')) || 28;
-            var rMetaMb = parseFloat(rootCS.getPropertyValue('--r-meta-mb')) || 40;
-
-            navEl.style.marginBottom = (rNavMb - (rNavMb - SCROLLED_NAV_GAP) * ep) + 'px';
-
-            headEl.style.paddingBottom = (rHeadPb * (1 - ep)) + 'px';
-            headEl.style.marginBottom = (rHeadMb - (rHeadMb - 18) * ep) + 'px';
-            headEl.style.borderBottomColor = ep > 0.3 ? 'transparent' : '';
-
-
-            if (ep > 0.005) {
-                h1El.style.zIndex = '25';
-                h1El.style.pointerEvents = '';
-                var navLink = navEl.querySelector('a');
-                var linkRect = navLink.getBoundingClientRect();
-                var h1TargetX = linkRect.right + 8;
-                var h1TargetY = linkRect.top + 1;
-                h1El.style.left = (h1FixLeft + (h1TargetX - h1FixLeft) * ep) + 'px';
-                h1El.style.top = (h1FixTop + (h1TargetY - h1FixTop) * ep) + 'px';
-                h1El.style.transform = 'scale(' + (1 - 0.4 * ep) + ')';
-                h1El.style.transformOrigin = 'left top';
-            } else {
-                h1El.style.zIndex = '1';
-                h1El.style.pointerEvents = 'none';
-                h1El.style.left = h1FixLeft + 'px';
-                h1El.style.top = h1FixTop + 'px';
-                h1El.style.transform = 'scale(1)';
-            }
-
-            var subOpacity = Math.max(0, 1 - ep * 4);
-            subtitleEl.style.opacity = subOpacity;
-            subtitleEl.style.transform = 'translateY(' + (-10 * ep) + 'px)';
-            subtitleEl.style.pointerEvents = subOpacity === 0 ? 'none' : '';
-
-            metaEl.style.transform = 'translateY(' + (-60 * ep) + 'px)';
-            metaEl.style.opacity = 1 - ep;
-            metaEl.style.marginBottom = (rMetaMb * (1 - ep)) + 'px';
-
-            if (vScroll > 20 && !bodyFixed) {
-                bodyFixed = true;
-                bodyFixedStartTop = bodyEl.getBoundingClientRect().top;
-                bodyFixedStartScroll = vScroll;
-
-                bodyEl.style.position = 'fixed';
-                bodyEl.style.left = bodyInitLeft;
-                bodyEl.style.width = bodyInitWidth;
-                bodyEl.style.zIndex = '10';
-                bodyEl.style.top = bodyFixedStartTop + 'px';
-                contentEl.style.overflowY = 'auto';
-
-
-            }
-
-            if (bodyFixed) {
-                var vh = window.innerHeight;
-                var navH = navEl.offsetHeight || 36;
-                var footerH = footerEl.offsetHeight || 24;
-                var targetTop = 10 + navH + SCROLLED_NAV_GAP;
-
-                var prog = (vScroll - bodyFixedStartScroll) /
-                            (Math.max(SCROLL_DISTANCE - bodyFixedStartScroll, 1));
-                var sp = Math.min(Math.max(prog, 0), 1);
-
-                var smoothTop = bodyFixedStartTop + (targetTop - bodyFixedStartTop) * sp;
-                bodyEl.style.top = smoothTop + 'px';
-
-                var bodyPage = document.querySelector('.doc-page');
-                var bodyPageRect = bodyPage.getBoundingClientRect();
-                var bodyPad = parseInt(getComputedStyle(bodyPage).paddingLeft) || 32;
-                bodyEl.style.left = (bodyPageRect.left + bodyPad) + 'px';
-                bodyEl.style.width = (bodyPageRect.width - bodyPad * 2) + 'px';
-
-                var ftGap = parseFloat(rootCS.getPropertyValue('--r-body-ft-gap')) || 20;
-                var availH = vh - smoothTop - footerH - ftGap;
-                bodyEl.style.height = Math.max(availH, 200) + 'px';
-                bodyEl.style.overflow = 'hidden';
-
-                var targetContentScroll = Math.max(0, vScroll - SCROLL_DISTANCE);
-                var contentDiff = targetContentScroll - contentScroll;
-                contentScroll += contentDiff * 0.12;
-                contentEl.scrollTop = contentScroll;
-            } else {
-                bodyEl.style.height = '';
-                contentEl.style.overflowY = 'hidden';
-                contentEl.scrollTop = 0;
-                contentScroll = 0;
-            }
-        }
-
-        // --- 事件绑定 ---
-        window.addEventListener('wheel', onWheel, { passive: false });
-        window.addEventListener('touchstart', onTouchStart, { passive: false });
-        window.addEventListener('touchmove', onTouchMove, { passive: false });
-        window.addEventListener('touchend', onTouchEnd, { passive: true });
-        window.addEventListener('keydown', onKeyDown);
-
-        // --- 窗口变化 ---
+        window.__syncBodyFixedWidth = layoutChrome;
+        layoutChrome();
         window.addEventListener('resize', function () {
-            var pageRect = document.querySelector('.doc-page').getBoundingClientRect();
-            var pagePad = parseInt(getComputedStyle(document.querySelector('.doc-page')).paddingLeft) || 32;
-
-            h1FixLeft = pageRect.left + pagePad;
-            h1FixTop = h1Spacer.getBoundingClientRect().top;
-            h1Spacer.style.height = h1El.offsetHeight + 'px';
-
-            if (bodyFixed) {
-                var navMb = parseInt(getComputedStyle(navEl).marginBottom) || 40;
-                var headHeight = headEl.getBoundingClientRect().height;
-                var pagePadT = parseInt(getComputedStyle(document.querySelector('.doc-page')).paddingTop) || 24;
-                bodyFixedStartTop = pageRect.top + pagePadT + navEl.offsetHeight + navMb + headHeight;
-            }
-
-            footerFixedInitLeft = pageRect.left + 'px';
-            footerFixedInitWidth = pageRect.width + 'px';
-            footerEl.style.left = footerFixedInitLeft;
-            footerEl.style.width = footerFixedInitWidth;
-
-            if (bodyFixed) {
-                updateBodyRect();
-                bodyEl.style.left = bodyInitLeft;
-                bodyEl.style.width = bodyInitWidth;
-            }
-
-            render();
+            requestAnimationFrame(layoutChrome);
         });
-
-        // 初始渲染
-        render();
+        window.addEventListener('load', layoutChrome);
+        if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(layoutChrome).catch(function () {});
+        }
     })();
 })();

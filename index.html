@@ -3,486 +3,599 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Guide</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <title>OOOInterface 产品页</title>
     <style>
-        ::-webkit-scrollbar {
-            width: 0;
-            height: 0;
-            background: transparent;
-        }
-    </style>
-</head>
-<style>
-    @font-face {
-        font-family: 'RUDAN';
-        src: url('/font/RUDAN.otf');
-    }
-
-    @font-face {
-        font-family: 'HMSC';
-        src: url('/font/HarmonyOS_SansSC.ttf');
-    }
-
-    .decoration {
-        position: fixed;
-        z-index: -1;
-        opacity: 1;
-        color: #000000;
-        font-size: 20px;
-        font-weight: 900;
-        font-family: 'HMSC', serif;
-        margin-bottom: 100px;
-        top: 1.8%;
-        left: 0%;
-        width: 100%;
-        text-align: center;
-    }
-
-    .imgcontainer {
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        padding: 80px;
-        gap: 0;
-    }
-
-    figure {
-        background: #ffffff10;
-        backdrop-filter: blur(10px);
-        margin: 0 -80px;
-        padding: 20px 20px 5px 20px;
-        border: 1px solid #ccc;
-        border-radius: 30px;
-        cursor: pointer;
-        transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1),
-            margin 0.5s cubic-bezier(0.4, 0, 0.2, 1),
-            border-color 0.3s ease,
-            filter 0.5s ease;
-        position: relative;
-        transform: scale(0.85) rotate(-5deg);
-        z-index: 1;
-        filter: blur(0);
-    }
-
-    figure.blurred {
-        filter: blur(8px);
-    }
-
-    img {
-        width: auto;
-        height: 50vh;
-        border: 1px solid #ccc;
-        border-radius: 24px;
-    }
-
-    img.narrow-img {
-        width: 30vw;
-        height: 50vh;
-        object-fit: contain;
-        background: white;
-    }
-
-    img:hover {
-        border: 1px solid #00ae00;
-    }
-
-    a {
-        text-decoration: none;
-    }
-
-    figcaption {
-        font-size: 28px;
-        text-align: center;
-        text-decoration: none;
-        font-family: 'HMSC';
-        font-weight: Light;
-        color: #000000;
-    }
-
-    iframe {
-        height: 50vh;
-        width: 24vw;
-        border: none;
-        border-radius: 24px;
-    }
-
-    .iframe-wrapper {
-        position: relative;
-        height: 50vh;
-        width: 24vw;
-        overflow: hidden;
-    }
-
-    .jump-btn {
-        position: absolute;
-        bottom: 20px;
-        left: 50%;
-        transform: translateX(-50%);
-        z-index: 10;
-        padding: 8px 32px;
-        background: #00ae00;
-        color: white;
-        border-radius: 20px;
-        text-decoration: none;
-        font-size: 14px;
-        font-family: 'HMSC';
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-        transition: all 0.3s ease;
-    }
-
-    .jump-btn:hover {
-        background: #008c00;
-        transform: translateX(-50%) scale(1.05);
-    }
-
-    html {
-        overflow: hidden;
-        scrollbar-width: none;
-        -ms-overflow-style: none;
-    }
-
-    body {
-        margin: 0;
-        padding: 0;
-        height: 100vh;
-        overflow-y: auto;
-        scrollbar-width: none;
-        -ms-overflow-style: none;
-        background: linear-gradient(135deg, rgba(0, 174, 0, 0.1) 0%, rgba(16, 191, 144, 0.1) 100%),
-            radial-gradient(circle at 20% 50%, rgba(0, 174, 0, 0.05) 0%, transparent 50%),
-            radial-gradient(circle at 80% 80%, rgba(16, 191, 144, 0.05) 0%, transparent 50%),
-            radial-gradient(circle at 40% 20%, rgba(0, 174, 0, 0.03) 0%, transparent 30%),
-            radial-gradient(circle at 60% 70%, rgba(16, 191, 144, 0.03) 0%, transparent 30%);
-        background-attachment: fixed;
-    }
-
-    @media (max-width: 1024px) {
-        .imgcontainer {
-            flex-wrap: wrap;
-            gap: 10px;
+        @font-face {
+            font-family: 'RUDAN';
+            src: url('font/RUDAN.otf') format('opentype');
+            font-display: swap;
         }
 
-        figure {
+        @font-face {
+            font-family: 'HMSC';
+            src: url('font/HarmonyOS_SansSC.ttf') format('truetype');
+            font-display: swap;
+        }
+
+        :root {
+            color-scheme: light dark;
+
+            --card-h: clamp(280px, 50vh, 500px);
+            --card-w: calc(var(--card-h) * 0.705);
+            --card-overlap: clamp(-90px, -6.2vw, -48px);
+            --card-border: rgba(205, 215, 210, 0.8);
+            --card-border-active: rgba(0, 174, 0, 0.55);
+            --card-bg: rgba(255, 255, 255, 0.32);
+            --caption: #111111;
+            --footer-bg: rgba(255, 255, 255, 0.28);
+            --footer-border: rgba(0, 0, 0, 0.06);
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --card-border: #444;
+                --card-border-active: rgba(0, 220, 120, 0.65);
+                --card-bg: rgba(28, 32, 30, 0.48);
+                --caption: #f4f4f4;
+                --footer-bg: rgba(10, 14, 12, 0.36);
+                --footer-border: rgba(255, 255, 255, 0.08);
+            }
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html {
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+        }
+
+        html::-webkit-scrollbar,
+        body::-webkit-scrollbar,
+        *::-webkit-scrollbar {
+            width: 0 !important;
+            height: 0 !important;
+            display: none !important;
+        }
+
+        body {
             margin: 0;
-            transform: scale(0.9) rotate(0deg);
+            min-height: 100vh;
+            padding: 70px 0 64px;
+            overflow-x: clip;
+            font-family: 'HMSC', 'HarmonyOS Sans SC', system-ui, -apple-system, sans-serif;
+            background:
+                linear-gradient(135deg, rgba(0, 174, 0, 0.10) 0%, rgba(16, 191, 144, 0.10) 100%),
+                radial-gradient(circle at 20% 50%, rgba(0, 174, 0, 0.05) 0%, transparent 50%),
+                radial-gradient(circle at 80% 80%, rgba(16, 191, 144, 0.05) 0%, transparent 50%),
+                radial-gradient(circle at 40% 20%, rgba(0, 174, 0, 0.03) 0%, transparent 30%),
+                radial-gradient(circle at 60% 70%, rgba(16, 191, 144, 0.03) 0%, transparent 30%);
+            background-attachment: fixed;
+            -webkit-font-smoothing: antialiased;
         }
 
-        img {
-            height: 35vh;
+        @media (prefers-color-scheme: dark) {
+            body {
+                background:
+                    linear-gradient(135deg, rgba(0, 100, 0, 0.15) 0%, rgba(10, 80, 60, 0.15) 100%),
+                    radial-gradient(circle at 20% 50%, rgba(0, 100, 0, 0.08) 0%, transparent 50%),
+                    radial-gradient(circle at 80% 80%, rgba(10, 80, 60, 0.08) 0%, transparent 50%),
+                    radial-gradient(circle at 40% 20%, rgba(0, 100, 0, 0.05) 0%, transparent 30%),
+                    radial-gradient(circle at 60% 70%, rgba(10, 80, 60, 0.05) 0%, transparent 30%);
+                background-color: #0a0a0a;
+            }
         }
 
-        iframe {
-            height: 35vh;
-            width: 60vw;
+        .decoration {
+            position: fixed;
+            top: 1.8%;
+            left: 0;
+            width: 100%;
+            z-index: 2;
+            text-align: center;
+            font-family: 'HMSC', serif;
+            font-size: 20px;
+            font-weight: 900;
+            color: #000000;
+            pointer-events: none;
         }
 
-        .iframe-wrapper {
-            height: 35vh;
-            width: 60vw;
+        .decoration .brand {
+            font-family: 'RUDAN', serif;
         }
-    }
 
-    @media (max-width: 768px) {
+        @media (prefers-color-scheme: dark) {
+            .decoration {
+                color: #ffffff;
+            }
+        }
+
         .imgcontainer {
-            flex-direction: column;
-            gap: 20px;
-            padding: 50px 0;
+            min-height: calc(100vh - 134px);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 0 28px;
         }
 
         figure {
-            margin: 0 !important;
-            transform: scale(1) rotate(0deg) !important;
-            transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1) !important;
+            position: relative;
+            margin: 0 var(--card-overlap);
+            padding: 12px 12px 7px;
+            width: calc(var(--card-w) + 24px);
+            flex: 0 0 auto;
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 30px;
+            cursor: pointer;
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            transform: rotate(-5deg) scale(0.85);
+            transform-origin: center center;
+            transition:
+                transform 0.45s cubic-bezier(0.4, 0, 0.2, 1),
+                filter 0.4s ease,
+                opacity 0.35s ease,
+                border-color 0.25s ease;
+            outline: none;
+            -webkit-tap-highlight-color: transparent;
         }
 
+        figure.active,
         figure.expanded {
-            transform: scale(1) rotate(0deg) !important;
-            margin: 0 !important;
-            z-index: 100 !important;
+            transform: rotate(0deg) scale(1.05);
+            border-color: var(--card-border-active);
+        }
+
+        figure.active img,
+        figure.expanded img,
+        figure.active .iframe-wrapper,
+        figure.expanded .iframe-wrapper {
+            opacity: 1 !important;
         }
 
         figure.blurred {
-            filter: blur(8px) !important;
+            filter: blur(8px) saturate(0.85) brightness(0.96);
         }
 
-        img {
-            width: 80vw;
-            height: auto;
+        figure a {
+            display: block;
+            text-decoration: none;
+            color: inherit;
+            border-radius: 22px;
+            outline: none;
         }
 
-        img.narrow-img {
-            width: 80vw;
-            height: auto;
-            background: white;
+        figure a:focus-visible {
+            outline: 2px solid var(--card-border-active);
+            outline-offset: 4px;
         }
 
-        iframe {
-            height: 40vh;
-            width: 80vw;
+        figure img,
+        .iframe-wrapper {
+            display: block;
+            width: var(--card-w);
+            height: var(--card-h);
+            border: 1px solid var(--card-border);
+            border-radius: 22px;
+            background: #fff;
+            overflow: hidden;
+            transition: border-color 0.25s ease;
+        }
+
+        figure img {
+            object-fit: cover;
+            user-select: none;
+            -webkit-user-drag: none;
+        }
+
+        figure.active img,
+        figure.expanded img,
+        figure.active .iframe-wrapper,
+        figure.expanded .iframe-wrapper {
+            border-color: var(--card-border-active);
+        }
+
+        figcaption {
+            margin-top: 6px;
+            font-family: 'HMSC', serif;
+            font-size: clamp(20px, 1.9vw, 28px);
+            font-weight: 400;
+            line-height: 1.25;
+            text-align: center;
+            color: var(--caption);
         }
 
         .iframe-wrapper {
-            height: 40vh;
-            width: 80vw;
+            position: relative;
+            isolation: isolate;
         }
 
-        figcaption {
-            font-size: 20px;
+        iframe {
+            width: 100%;
+            height: 100%;
+            border: none;
+            border-radius: 22px;
+            display: block;
+            pointer-events: none;
         }
 
-        .decoration {
-            margin-bottom: 200px;
-            font-size: 20px;
-        }
-    }
-
-    @media (prefers-color-scheme: dark) {
-        body {
-            background: linear-gradient(135deg, rgba(0, 100, 0, 0.15) 0%, rgba(10, 80, 60, 0.15) 100%),
-                radial-gradient(circle at 20% 50%, rgba(0, 100, 0, 0.08) 0%, transparent 50%),
-                radial-gradient(circle at 80% 80%, rgba(10, 80, 60, 0.08) 0%, transparent 50%),
-                radial-gradient(circle at 40% 20%, rgba(0, 100, 0, 0.05) 0%, transparent 30%),
-                radial-gradient(circle at 60% 70%, rgba(10, 80, 60, 0.05) 0%, transparent 30%);
-            background-color: #0a0a0a;
+        .iframe-mask {
+            position: absolute;
+            inset: 0;
+            z-index: 5;
+            border-radius: 22px;
         }
 
-        .decoration {
+        .jump-btn {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 8px 32px;
+            border-radius: 20px;
+            background: #00ae00;
             color: #fff;
+            font-size: 14px;
+            font-family: 'HMSC', sans-serif;
+            text-decoration: none;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+            white-space: nowrap;
+            transition: background 0.3s ease, transform 0.3s ease;
         }
 
-        figcaption {
-            color: #fff;
+        .jump-btn:hover {
+            background: #008c00;
+            transform: translateX(-50%) scale(1.05);
         }
 
-        figure {
-            border: 1px solid #444;
-        }
-
-        img {
-            border: 1px solid #444;
-        }
-    }
-
-    footer {
-        position: fixed;
-        bottom: 0;
-        left: 0;
-        width: 100%;
-        background: #00000005;
-        padding: 8px;
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        backdrop-filter: blur(100px);
-        font-size: 14px;
-        color: #000000;
-        animation: fadeInUp 0.5s ease-out;
-    }
-
-    footer p {
-        margin: 0;
-        text-shadow: none;
-        color: #000000;
-    }
-
-    @keyframes fadeInUp {
-        from {
-            opacity: 0;
-            transform: translateY(40px);
-        }
-
-        to {
-            opacity: 1;
-            transform: translateY(0);
-        }
-    }
-
-    @media (max-width: 768px) {
         footer {
-            font-size: 11px;
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            z-index: 20;
             padding: 8px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: var(--footer-bg);
+            border-top: 1px solid var(--footer-border);
+            backdrop-filter: blur(100px);
+            -webkit-backdrop-filter: blur(100px);
         }
 
         footer p {
-            font-size: 11px;
-        }
-    }
-
-    @media (prefers-color-scheme: dark) {
-        footer {
-            color: rgba(255, 255, 255, 0.9);
+            margin: 0;
+            font-size: 14px;
+            color: #000000;
         }
 
-        footer p {
-            color: #fff;
+        footer a {
+            color: inherit;
+            text-decoration: none;
+            border-bottom: 1px dashed rgba(0, 0, 0, 0.25);
         }
-    }
-</style>
+
+        footer a:hover {
+            color: #00ae00;
+            border-color: currentColor;
+        }
+
+        @media (prefers-color-scheme: dark) {
+            footer p {
+                color: #fff;
+            }
+
+            footer a {
+                border-bottom-color: rgba(255, 255, 255, 0.3);
+            }
+        }
+
+        @media (max-width: 1100px) {
+            body {
+                padding: 56px 0 62px;
+            }
+
+            :root {
+                --card-w: clamp(190px, 30vw, 285px);
+                --card-h: auto;
+                --tablet-overlap-mag: clamp(18px, 3.4vw, 38px);
+                --tablet-overlap: calc(-1 * var(--tablet-overlap-mag));
+            }
+
+            .imgcontainer {
+                min-height: calc(100vh - 118px);
+                width: 100%;
+                max-width: calc(3 * (var(--card-w) + 20px) - 4 * var(--tablet-overlap-mag) + 32px);
+                margin: 0 auto;
+                flex-wrap: wrap;
+                justify-content: center;
+                align-content: center;
+                align-items: center;
+                gap: 26px 0;
+                padding: 16px 16px 8px;
+            }
+
+            figure,
+            figure.active,
+            figure.expanded {
+                width: calc(var(--card-w) + 20px);
+                margin: 0 var(--tablet-overlap);
+                padding: 10px 10px 6px;
+                border-radius: 26px;
+                transform: rotate(-5deg) scale(1);
+            }
+
+            figure.active,
+            figure.expanded {
+                transform: rotate(0deg) scale(1.05);
+            }
+
+            figure img,
+            .iframe-wrapper {
+                width: var(--card-w);
+                height: auto;
+                aspect-ratio: 1080 / 1532;
+                border-radius: 18px;
+            }
+
+            iframe,
+            figure a,
+            .iframe-mask {
+                border-radius: 18px;
+            }
+
+            figcaption {
+                font-size: clamp(17px, 2.5vw, 22px);
+                margin-top: 5px;
+            }
+
+            .jump-btn {
+                bottom: 14px;
+                padding: 6px 20px;
+                font-size: 12px;
+            }
+        }
+
+        @media (max-width: 700px) {
+            body {
+                padding: 46px 0 58px;
+            }
+
+            .decoration {
+                font-size: 17px;
+            }
+
+            .imgcontainer {
+                min-height: 0;
+                flex-direction: column;
+                flex-wrap: nowrap;
+                align-items: center;
+                align-content: flex-start;
+                gap: 22px;
+                padding: 24px 0 18px;
+            }
+
+            :root {
+                --card-w: min(78vw, 340px);
+                --card-h: auto;
+            }
+
+            figure,
+            figure.active,
+            figure.expanded {
+                width: calc(var(--card-w) + 20px);
+                margin: 0;
+                padding: 10px 10px 6px;
+                border-radius: 26px;
+                transform: rotate(0deg) scale(1);
+                transition:
+                    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+                    filter 0.35s ease,
+                    opacity 0.3s ease,
+                    border-color 0.25s ease;
+            }
+
+            figure.active,
+            figure.expanded {
+                transform: rotate(0deg) scale(1.015);
+            }
+
+            figure.blurred {
+                filter: blur(6px) saturate(0.85) brightness(0.96);
+            }
+
+            figure img,
+            .iframe-wrapper {
+                width: var(--card-w);
+                height: auto;
+                aspect-ratio: 1080 / 1532;
+                border-radius: 18px;
+            }
+
+            iframe,
+            figure a,
+            .iframe-mask {
+                border-radius: 18px;
+            }
+
+            figcaption {
+                font-size: 20px;
+            }
+
+            .jump-btn {
+                bottom: 16px;
+                padding: 7px 24px;
+                font-size: 13px;
+            }
+
+            footer {
+                padding: 8px;
+            }
+
+            footer p {
+                font-size: 11px;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *,
+            *::before,
+            *::after {
+                transition-duration: 0.001ms !important;
+            }
+        }
+    </style>
+</head>
 
 <body>
-    <div class="decoration"><span style="font-family: 'RUDAN';">OOOInterface</span> 产品页</div>
-    <div class="imgcontainer">
+    <div class="decoration"><span class="brand">OOOInterface</span> 产品页</div>
+
+    <main class="imgcontainer" id="cards">
         <figure>
-            <a href="Interface/35/35.html" target="_blank">
-                <img src="Interface/35/35_minfile.png" alt="OOOInterface 35" width="500px">
+            <a href="Interface/35/35.html" target="_blank" rel="noopener">
+                <img src="Interface/35/35_minfile.png" alt="OOOInterface 35" width="1080" height="1532" decoding="async" draggable="false">
                 <figcaption>点击下载</figcaption>
             </a>
         </figure>
         <figure>
-            <a href="Interface/34/34.html" target="_blank">
-                <img src="Interface/34/34_minfile.png" alt="OOOInterface 34" width="500px">
+            <a href="Interface/34/34.html" target="_blank" rel="noopener">
+                <img src="Interface/34/34_minfile.png" alt="OOOInterface 34" width="1080" height="1532" loading="lazy" decoding="async" draggable="false">
                 <figcaption>点击下载</figcaption>
             </a>
         </figure>
         <figure>
-            <a href="Interface/30/5.3.html" target="_blank">
-                <img src="Interface/30/30_minfile.png" alt="OOOInterface LTS 5.3" width="500px">
-                <figcaption>点击下载</figcaption>
-            </a>
-        </figure>
-        <figure>
-            <a href="Instr/instr.html" target="_blank">
-                <img src="Instr/instr.png" alt="OOOInterface 使用说明" width="500px">
+            <a href="Interface/352/index.html" target="_blank" rel="noopener">
+                <img src="Interface/352/352_minfile.png" alt="OOOInterface 二次元形象方案征集" width="1080" height="1532" loading="lazy" decoding="async" draggable="false">
                 <figcaption>点击查看</figcaption>
             </a>
         </figure>
         <figure>
-            <a href="dev/THEMES.html" target="_blank">
-                <img src="dev/THEMES.png" alt="OOOInterface 主题系统开发指南" width="500px">
+            <a href="Interface/351/index.html" target="_blank" rel="noopener">
+                <img src="Interface/351/351_minfile.png" alt="OOOInterface 一周年纪念" width="1080" height="1532" loading="lazy" decoding="async" draggable="false">
                 <figcaption>点击查看</figcaption>
             </a>
         </figure>
         <figure>
-            <div class="iframe-wrapper">
-                <a href="about/about.html" target="_blank" class="jump-btn">点击进入</a>
-                <iframe src="about/about.html" width="100%" height="500px" frameborder="0"></iframe>
-            </div>
-            <figcaption>点击查看</figcaption>
+            <a href="Instr/instr.html" target="_blank" rel="noopener">
+                <img src="Instr/instr.png" alt="OOOInterface 使用说明" width="1414" height="2000" loading="lazy" decoding="async" draggable="false">
+                <figcaption>点击查看</figcaption>
+            </a>
         </figure>
-    </div>
+        <figure>
+            <a href="dev/THEMES.html" target="_blank" rel="noopener">
+                <img src="dev/THEMES.png" alt="OOOInterface 主题系统开发指南" width="1414" height="2000" loading="lazy" decoding="async" draggable="false">
+                <figcaption>点击查看</figcaption>
+            </a>
+        </figure>
+        <figure>
+            <a href="about/about.html" target="_blank" rel="noopener">
+                <div class="iframe-wrapper">
+                    <iframe src="about/about.html" title="关于 OOOInterface" loading="lazy"></iframe>
+                    <span class="iframe-mask" aria-hidden="true"></span>
+                    <span class="jump-btn">点击进入</span>
+                </div>
+                <figcaption>点击查看</figcaption>
+            </a>
+        </figure>
+    </main>
+
+    <footer>
+        <p>如果您有任何问题，请联系 <a href="mailto:wyjcrtu@proton.me">wyjcrtu@proton.me</a></p>
+    </footer>
+
     <script>
-        // 强制隐藏滚动条
         (function () {
-            var style = document.createElement('style');
-            style.textContent = '::-webkit-scrollbar{width:0!important;height:0!important;display:none!important}*{scrollbar-width:none!important;-ms-overflow-style:none!important}';
-            document.head.appendChild(style);
-        })();
+            var figures = Array.from(document.querySelectorAll('.imgcontainer figure'));
+            var touchGesture = false;
 
-        // 实时检测是否有精细指针设备（鼠标）
-        const mouseQuery = window.matchMedia('(any-pointer: fine)');
-        let hasMouse = mouseQuery.matches;
-        let isTouch = !hasMouse;
-
-        // 监听鼠标连接/断开
-        mouseQuery.addEventListener('change', (e) => {
-            hasMouse = e.matches;
-            isTouch = !hasMouse;
-            initInteraction();
-        });
-
-        // 根据屏幕宽度设置初始状态
-        const getInitialTransform = () => {
-            const width = window.innerWidth;
-            if (width <= 768) {
-                return `scale(1) rotate(0deg)`;
-            } else if (width <= 1024) {
-                return `scale(0.9) rotate(0deg)`;
-            } else {
-                return `scale(0.85) rotate(-5deg)`;
-            }
-        };
-
-        // 获取所有 figure 元素
-        const getFigures = () => Array.from(document.querySelectorAll('.imgcontainer figure'));
-
-        // 初始化交互逻辑
-        const initInteraction = () => {
-            const figures = getFigures();
-
-            figures.forEach((item, index) => {
-                // 移除所有事件监听器（通过克隆节点）
-                const newItem = item.cloneNode(true);
-                item.parentNode.replaceChild(newItem, item);
-
-                newItem.style.transform = getInitialTransform();
-                newItem.style.zIndex = 10 - index;
-
-                if (!isTouch) {
-                    // 鼠标设备：hover 展开，点击进入
-                    newItem.addEventListener('mouseenter', () => {
-                        const currentFigures = getFigures();
-                        newItem.style.transform = `scale(1.05) rotate(0deg)`;
-                        newItem.style.zIndex = 100;
-                        currentFigures.forEach(other => {
-                            if (other !== newItem) {
-                                other.classList.add('blurred');
-                            }
-                        });
-                    });
-                    newItem.addEventListener('mouseleave', () => {
-                        const currentFigures = getFigures();
-                        newItem.style.transform = getInitialTransform();
-                        newItem.style.zIndex = 10 - index;
-                        currentFigures.forEach(other => {
-                            other.classList.remove('blurred');
-                        });
-                    });
-                } else {
-                    // 触屏设备：点击展开，再点击跳转
-                    newItem.addEventListener('click', (e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-
-                        const currentFigures = getFigures();
-                        const hasExpanded = document.querySelector('.imgcontainer figure.expanded');
-
-                        if (newItem.classList.contains('expanded')) {
-                            // 第二次点击同一个：跳转
-                            const link = newItem.querySelector('a');
-                            if (link) {
-                                window.open(link.href, link.target);
-                            }
-                        } else if (hasExpanded) {
-                            // 已经有其他卡片展开，点击其他卡片：退出所有模糊
-                            currentFigures.forEach(other => {
-                                other.classList.remove('expanded', 'blurred');
-                                other.style.transform = getInitialTransform();
-                            });
-                        } else {
-                            // 第一次点击：展开
-                            newItem.classList.add('expanded');
-                            newItem.style.transform = `scale(1) rotate(0deg)`;
-                            currentFigures.forEach(other => {
-                                if (other !== newItem) {
-                                    other.classList.add('blurred');
-                                } else {
-                                    other.classList.remove('blurred');
-                                }
-                            });
-                        }
-                    });
-                }
+            figures.forEach(function (fig, index) {
+                fig.style.zIndex = String(10 - index);
             });
-        };
 
-        initInteraction();
-
-        // 触屏设备：点击其他区域退出模糊效果
-        document.addEventListener('click', (e) => {
-            if (!isTouch) return;
-            if (!e.target.closest('.imgcontainer figure')) {
-                const currentFigures = getFigures();
-                currentFigures.forEach(other => {
-                    other.classList.remove('expanded', 'blurred');
-                    other.style.transform = getInitialTransform();
+            function resetStack() {
+                figures.forEach(function (fig, index) {
+                    fig.classList.remove('active', 'expanded', 'blurred');
+                    fig.style.zIndex = String(10 - index);
                 });
             }
-        });
+
+            function activate(fig) {
+                figures.forEach(function (other, index) {
+                    if (other === fig) {
+                        other.classList.add('active');
+                        other.classList.remove('blurred');
+                        other.style.zIndex = '100';
+                    } else {
+                        other.classList.remove('active', 'expanded');
+                        other.classList.add('blurred');
+                        other.style.zIndex = String(10 - index);
+                    }
+                });
+            }
+
+            function handlePointerMove(e) {
+                if (e.pointerType === 'touch') return;
+                var fig = e.target && e.target.closest ? e.target.closest('.imgcontainer figure') : null;
+                if (!fig) {
+                    if (figures.some(function (f) { return f.classList.contains('active'); })) resetStack();
+                    return;
+                }
+                if (!fig.classList.contains('active')) activate(fig);
+            }
+
+            document.addEventListener('pointerdown', function (e) {
+                touchGesture = e.pointerType === 'touch';
+            }, true);
+
+            document.addEventListener('pointermove', handlePointerMove, { passive: true });
+            document.documentElement.addEventListener('mouseleave', resetStack);
+            document.addEventListener('pointercancel', resetStack, { passive: true });
+            document.addEventListener('pointerout', function (e) {
+                if (!e.relatedTarget) resetStack();
+            }, { passive: true });
+            window.addEventListener('blur', resetStack);
+            window.addEventListener('scroll', resetStack, { passive: true });
+
+            figures.forEach(function (fig) {
+                fig.addEventListener('click', function (e) {
+                    if (!touchGesture) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    var link = fig.querySelector('a');
+                    if (fig.classList.contains('expanded')) {
+                        if (link) window.open(link.href, link.target || '_blank');
+                        return;
+                    }
+                    resetStack();
+                    fig.classList.add('expanded');
+                    fig.style.zIndex = '100';
+                    figures.forEach(function (other) {
+                        if (other !== fig) other.classList.add('blurred');
+                    });
+                });
+            });
+
+            document.addEventListener('click', function (e) {
+                if (!touchGesture) return;
+                if (!e.target.closest('.imgcontainer figure')) resetStack();
+            });
+
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape') resetStack();
+            });
+
+            window.matchMedia('(any-pointer: fine)').addEventListener('change', resetStack);
+        })();
     </script>
 </body>
-<footer>
-    <p>如果您有任何问题，请联系wyjcrtu@proton.me</p>
-</footer>
 
 </html>
