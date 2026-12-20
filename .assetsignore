@@ -21,4 +21,38 @@ images/MusicLog/mp3/
 Instr/MD_S/
 wrangler.jsonc
 .assetsignore
+.gitignore
 .wrangler/
+font/.DS_Store
+
+# ==== 未被页面引用的大文件 / 源素材 ====
+# 全站图片
+images/Pay.jpg
+images/icon32.png
+images/icon33.png
+images/icon34.png
+images/icon35.png
+images/back30.png
+images/wallpaper/back30.png
+
+# 旧版本发布页未使用的封面图
+Interface/30/30_minfile.png
+Interface/311/31_Intro.png
+Interface/33/33_minfile.png
+
+# 351 周年页：源视频 / 源音频 / 未使用的设计素材与旧版幻灯片图
+Interface/351/gallery/09_src.mp4
+Interface/351/gallery/21_src.mp4
+Interface/351/gallery/banner_white.png
+Interface/351/gallery/banner_wide.png
+Interface/351/gallery/logo_update.png
+Interface/351/assets/1stOFO5.m4a
+Interface/351/assets/slide_*.png
+Interface/351/assets/cover.png
+Interface/351/assets/bg_end.png
+Interface/351/assets/bg_frame.png
+Interface/351/assets/ending.png
+Interface/351/assets/logo_ooo.png
+
+# Try 在线体验页未使用的收款图
+try/images/Pay.jpg
