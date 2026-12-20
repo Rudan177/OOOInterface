@@ -36,6 +36,181 @@
     }
 })();
 
+(function initEnhancedPointerLight() {
+    const selector = [
+        '.section-card',
+        '.version-card',
+        '.float-btn',
+        '.version-badge',
+        '.trademark-name',
+        '.history-expand-btn',
+        '.update-dialog-close',
+        '.update-dialog button'
+    ].join(',');
+
+    let frame = null;
+    let pointer = null;
+    let currentTarget = null;
+    let currentRect = null;
+    let currentRimX = '';
+    let currentRimY = '';
+    let currentGlowTransform = '';
+    let glow = null;
+    let edgeFrame = null;
+
+    const effectsEnabled = () => document.body.classList.contains('dynamic-blur')
+        && document.body.classList.contains('enhanced-display');
+
+    // 元素直接挂在 body 下，样式与原因见 about.html 的鼠标跟随光照。
+    const ensureElements = () => {
+        if (glow && glow.isConnected && edgeFrame && edgeFrame.isConnected) return;
+        glow = document.createElement('div');
+        glow.className = 'pointer-edge-glow';
+        edgeFrame = document.createElement('div');
+        edgeFrame.className = 'pointer-edge-frame';
+        // 描边与贴边柔光各自带 mask，mask 会连同子元素一起裁，所以并排挂在 frame 里。
+        for (const className of ['pointer-edge-rim', 'pointer-edge-bloom']) {
+            const layer = document.createElement('div');
+            layer.className = className;
+            edgeFrame.appendChild(layer);
+        }
+        document.body.append(glow, edgeFrame);
+        currentTarget = null;
+        currentRect = null;
+        currentRimX = '';
+        currentRimY = '';
+        currentGlowTransform = '';
+    };
+
+    const clearTarget = () => {
+        if (glow) glow.classList.remove('is-active');
+        if (edgeFrame) edgeFrame.classList.remove('is-active');
+        currentTarget = null;
+        currentRect = null;
+    };
+
+    const hasChromaticVisual = (element) => {
+        const style = getComputedStyle(element);
+        const hasChromaticColor = (value) => {
+            const color = value.match(/[\d.]+/g);
+            if (!color || color.length < 3) return false;
+            const values = color.slice(0, 3).map(Number);
+            return Math.max(...values) - Math.min(...values) >= 18;
+        };
+        return hasChromaticColor(style.backgroundColor)
+            || hasChromaticColor(style.borderTopColor)
+            || style.backgroundImage.includes('gradient');
+    };
+
+    const isDisabled = (element) => element.matches(':disabled')
+        || element.getAttribute('aria-disabled') === 'true';
+
+    // 指针下的控件每帧重新判定，不沿用上一帧的结果。
+    const resolveTarget = () => {
+        const source = document.elementFromPoint(pointer.clientX, pointer.clientY);
+        const target = source && source.closest(selector);
+        return target && !isDisabled(target) ? target : null;
+    };
+
+    // 光亮着的时候每帧跟一次。指针不动时它下方的内容也会变：点击后弹窗关闭、卡片切换、
+    // 控件变色或被禁用。只在指针移动时判定的话，光会留在已经消失的控件上，
+    // 配色也会停在切换之前的判定结果上。
+    const tick = () => {
+        frame = null;
+        if (!pointer || !effectsEnabled()) {
+            clearTarget();
+            return;
+        }
+
+        const target = resolveTarget();
+        if (!target) {
+            clearTarget();
+            return;
+        }
+
+        const rect = target.getBoundingClientRect();
+        if (!(rect.width > 0 && rect.height > 0)) {
+            clearTarget();
+            return;
+        }
+
+        ensureElements();
+
+        if (currentTarget !== target) {
+            currentTarget = target;
+            currentRect = null;
+            edgeFrame.style.borderRadius = getComputedStyle(target).borderRadius;
+        }
+
+        // 配色每帧重新判定：控件会在悬停期间变色，例如点击后变成选中态。
+        const themeColored = hasChromaticVisual(target);
+        glow.classList.toggle('is-neutral', !themeColored);
+        edgeFrame.classList.toggle('is-neutral', !themeColored);
+
+        // 几何与圆心只在变化时重写：指针在同一个控件里移动时只改渐变圆心与 glow 的位移。
+        if (!currentRect
+            || currentRect.left !== rect.left
+            || currentRect.top !== rect.top
+            || currentRect.width !== rect.width
+            || currentRect.height !== rect.height) {
+            currentRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+            edgeFrame.style.left = rect.left + 'px';
+            edgeFrame.style.top = rect.top + 'px';
+            edgeFrame.style.width = rect.width + 'px';
+            edgeFrame.style.height = rect.height + 'px';
+        }
+
+        const rimX = (pointer.clientX - rect.left).toFixed(2) + 'px';
+        const rimY = (pointer.clientY - rect.top).toFixed(2) + 'px';
+        if (rimX !== currentRimX) {
+            currentRimX = rimX;
+            edgeFrame.style.setProperty('--rim-x', rimX);
+        }
+        if (rimY !== currentRimY) {
+            currentRimY = rimY;
+            edgeFrame.style.setProperty('--rim-y', rimY);
+        }
+        const glowTransform = `translate3d(${pointer.clientX.toFixed(2)}px, ${pointer.clientY.toFixed(2)}px, 0)`;
+        if (glowTransform !== currentGlowTransform) {
+            currentGlowTransform = glowTransform;
+            glow.style.transform = glowTransform;
+        }
+        glow.classList.add('is-active');
+        edgeFrame.classList.add('is-active');
+
+        frame = requestAnimationFrame(tick);
+    };
+
+    const clearPointerLight = () => {
+        pointer = null;
+        if (frame) {
+            cancelAnimationFrame(frame);
+            frame = null;
+        }
+        clearTarget();
+    };
+
+    document.addEventListener('pointermove', function (event) {
+        if (event.pointerType === 'touch') return;
+        pointer = { clientX: event.clientX, clientY: event.clientY };
+        if (!effectsEnabled()) {
+            clearPointerLight();
+            return;
+        }
+        if (!frame) frame = requestAnimationFrame(tick);
+    }, { passive: true });
+
+    // 指针不动而内容在指针下方滚动时，光要跟着指针下的控件走。
+    document.addEventListener('scroll', function () {
+        if (pointer && effectsEnabled() && !frame) frame = requestAnimationFrame(tick);
+    }, { capture: true, passive: true });
+
+    document.addEventListener('pointerout', function (event) {
+        if (!event.relatedTarget) clearPointerLight();
+    });
+    window.addEventListener('blur', clearPointerLight);
+})();
+
 const floatBtn = document.querySelector('.float-btn');
 const iconLock = document.querySelector('.icon-lock');
 
@@ -318,11 +493,19 @@ function renderVersions(versions) {
     container.style.gap = '12px';
     container.innerHTML = '';
 
+    // 历史版本默认只展开最近 10 个，避免页面形成过长的纵向列表。
+    const INITIAL_VISIBLE_VERSIONS = 10;
+    const hiddenCards = [];
+
     // 远程 JSON 内容一律用 textContent 写入，避免 innerHTML 拼接导致 XSS。
     versions.forEach((version, index) => {
         const card = document.createElement('div');
         card.className = 'version-card';
-        card.style.setProperty('--i', index);
+        card.style.setProperty('--i', Math.min(index, INITIAL_VISIBLE_VERSIONS));
+        if (index >= INITIAL_VISIBLE_VERSIONS) {
+            card.classList.add('hidden');
+            hiddenCards.push(card);
+        }
 
         const titleDiv = document.createElement('div');
         titleDiv.className = 'version-card-title';
@@ -362,6 +545,24 @@ function renderVersions(versions) {
         card.appendChild(contentDiv);
         container.appendChild(card);
     });
+
+    if (hiddenCards.length > 0) {
+        const expandBtn = document.createElement('button');
+        expandBtn.type = 'button';
+        expandBtn.className = 'history-expand-btn';
+        expandBtn.textContent = '展开剩余 ' + hiddenCards.length + ' 个历史版本';
+        expandBtn.addEventListener('click', () => {
+            hiddenCards.forEach(card => {
+                card.classList.remove('hidden');
+                // 展开时不重播带长延迟的入场动画，避免卡片要等数秒才出现。
+                card.style.animation = 'none';
+                card.style.opacity = '1';
+                card.style.transform = 'none';
+            });
+            expandBtn.remove();
+        });
+        container.appendChild(expandBtn);
+    }
 }
 
 document.addEventListener('DOMContentLoaded', function () {

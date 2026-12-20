@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：f8cce4c52dfbe0d5    模块数：48
+// 源码指纹：29dff52c5da6a9da    模块数：52
 // 入口：main/Script/core/main.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -749,6 +749,17 @@ const DEFAULT_SETTINGS = {
     searchHistory: true,
     searchSuggestions: true,
     searchHistoryItems: [],
+    // SI Agent 访问：搜索框 /si 指令使用的账户配置。
+    // mode 只有两种：mcp 统一走 OOO Agent Hub，direct 为纯 API 调用；
+    // provider 是模型提供方，protocol 决定直连 API 的请求与流式解析方式。
+    siAgent: {
+        mode: 'mcp',
+        provider: 'ooo-hub',
+        protocol: 'chat',
+        baseUrl: 'http://127.0.0.1:18790/v1',
+        apiKey: '',
+        model: 'auto'
+    },
     engineLocked: false,
     developerMode: false,
     proxyPort: null,
@@ -757,6 +768,33 @@ const DEFAULT_SETTINGS = {
     searchBoxHeight: 50,
     enhancedDisplay: false,
     wallpaperScale: false,
+    // 时间墙与信息流：壁纸模式下继续上滑显示大时钟，再上滑进入信息流占位页。
+    // 主开关默认关（新交互不请自来），开启后才允许越过壁纸模式；信息流可单独关闭。
+    timeWallEnabled: false,
+    feedEnabled: true,
+    // 信息流引用源：默认只开 Google、必应、X、YouTube、B站，其余平台默认关闭。
+    feedEnabledSources: {
+        bing: true,
+        google: true,
+        twitter: true,
+        youtube: true,
+        bilibili: true,
+        baidu: false,
+        weibo: false,
+        xhs: false,
+        douyin: false,
+        toutiao: false,
+        yahoo: false,
+        sspai: false
+    },
+    // 标签顺序；空数组时按内置定义顺序展示。
+    feedSourceOrder: [],
+    feedCustomSources: [],
+    // 按平台记录是否开启个性化推荐。
+    feedPersonalizedSources: {},
+    feedPersonalized: false,
+    feedInterest: [],
+    feedInterestSources: {},
     wallpaperDarkDim: true,
     wallpaperFill: true,
     colorScheme: 'green',
@@ -872,6 +910,8 @@ class OOOInterface {
         this.settings = JSON.parse(JSON.stringify(this.defaultSettings)); // 深拷贝默认设置
         this.isBadgeExpanded = false;
         this.isScrolled = false;
+        // 视图层级：0 首页 / 1 壁纸 / 2 时间墙 / 3 信息流（见 TimeWallMixin）。
+        this.viewStage = 0;
         this.scrollTimeout = null;
         this.isAnimating = false;
         this.infoPopupOpen = false;
@@ -961,6 +1001,8 @@ class OOOInterface {
         this.initQuickAccessSidebar();
 
         this.initWidgetPanel();
+
+        this.initFeed();
 
         // 先加载主题列表（含用户导入的自定义主题），再应用外观设置，
         // 确保页面刷新后主题在首屏渲染前即恢复，避免出现默认外观闪动。
@@ -1061,6 +1103,10 @@ class OOOInterface {
                     this.updateStatusBarText();
                     this.startStatusBarTimer();
                 }
+                // 时间墙/信息流里状态栏本身就是时钟，按新的秒钟精度重启计时。
+                if (this.viewStage >= 2) {
+                    this.startStatusBarTimer();
+                }
                 this.showNotification(this.settings.showStatusBarSeconds ? '显示秒钟：开启' : '显示秒钟：关闭');
             });
         }
@@ -1140,8 +1186,14 @@ class OOOInterface {
         // 外部点击不需要等它，否则退场动画会晚半拍才起步。
         document.addEventListener('pointerdown', (e) => {
             const target = e.target;
+            // 搜索图标点击前先记下列表是否已经打开：pointerdown 里的同步渲染可能先把列表展开。
+            this._commandListVisibleOnPress = !!(this.commandListState && this.commandListState.visible);
             const inArea = target.closest && target.closest(
                 '.search-section, .search-history-container, .search-command-container, .engine-buttons');
+            // 记下这次按下是否落在搜索框上：聚焦搜索会把框放大上移，
+            // 按在框底边缘时抬起位置已经落到历史面板上，click 的目标不再是搜索框。
+            const inSearchBox = !!(target.closest && target.closest('.search-section'));
+            this._searchBoxPress = inSearchBox;
             if (!inArea) {
                 if (document.body.classList.contains('focus-search-active')) {
                     this.setFocusSearchFocused(false);
@@ -1151,7 +1203,39 @@ class OOOInterface {
             // 点引擎按钮不主动进入（输入框此时并未聚焦），激活中则由 blur 防抖维持。
             if (target.closest('.engine-buttons')) return;
             this._focusSearchIntent = true;
+            // 先进入聚焦再让历史展开：面板在进入聚焦前是否已展开决定了下拉的贴底方式
+            //（见 refreshFocusSearchState 的 focus-search-attach），顺序反过来会多出一道缝。
             this.setFocusSearchFocused(true);
+            // 点在搜索框上时输入框必须拿到焦点，历史由 focus 事件一并展开。
+            // 点在图标或留白上浏览器不会给焦点，聚焦搜索照样把框放大，历史却展不开；
+            // 首屏 autofocus 已经让输入框聚焦时 focus() 不再触发事件，同样要手动补一次。
+            if (inSearchBox) {
+                const commandContainer = document.getElementById('search-command-container');
+                const panelOpen = searchHistoryContainer.classList.contains('show')
+                    || (commandContainer && commandContainer.classList.contains('show'));
+                // 搜索图标在 pointerdown 就切换指令列表：聚焦搜索会在按下瞬间把搜索框放大上移，
+                // 图标跟着位移，等到 mouseup 时 click 往往已经落到别的元素上，列表便展不开。
+                const onSearchIcon = !!(target.closest && target.closest('#search-icon'));
+                if (onSearchIcon) {
+                    if (e.button === 0) this.toggleSearchCommandMenu();
+                    return;
+                }
+                if (document.activeElement !== searchInput) {
+                    searchInput.focus();
+                } else if (!panelOpen) {
+                    // 面板已经展开时不重复渲染，避免列表的滚动位置被重置。
+                    this.syncSearchAssistantUI(searchInput.value);
+                }
+            }
+        }, true);
+
+        // 点搜索框上输入框以外的区域（图标、留白）时，浏览器默认会把焦点从输入框移走，
+        // blur 防抖随即把聚焦搜索收回。搜索框整体都应当把焦点留在输入框，这里拦掉默认的焦点转移。
+        document.addEventListener('mousedown', (e) => {
+            const target = e.target;
+            if (target.closest && target.closest('.search-section') && !searchInput.contains(target)) {
+                e.preventDefault();
+            }
         }, true);
 
         // 焦点离开搜索框后延迟收起聚焦状态：点删除按钮、清空按钮时焦点会短暂离开，
@@ -1216,15 +1300,38 @@ class OOOInterface {
             });
         }
 
+        // 搜索图标：点击展开完整指令列表，选择后进入对应的组件模式。
+        const searchIcon = document.getElementById('search-icon');
+        if (searchIcon) {
+            searchIcon.addEventListener('click', (e) => {
+                e.stopPropagation();
+                // 指针点击已在 pointerdown 处理（图标会随聚焦放大位移，click 可能丢失）；
+                // 这里只补键盘与辅助技术产生的合成点击（detail 为 0）。
+                if (e.detail === 0) this.toggleSearchCommandMenu();
+            });
+            searchIcon.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    this._commandListVisibleOnPress = !!(this.commandListState && this.commandListState.visible);
+                    this.toggleSearchCommandMenu();
+                }
+            });
+        }
+
         document.addEventListener('click', (e) => {
             // 点引擎按钮不算离开搜索区：历史面板是搜索区流程里的一部分（在流动布局中撑着按钮的位置），
             // 在这里收起来会让整排引擎按钮跟着上移一大截，看起来就是切换时按钮跳了一下。
             const fromEngine = e.target.closest && e.target.closest('.engine-buttons');
-            if (!fromEngine && !searchHistoryContainer.contains(e.target) && !searchInput.contains(e.target)) {
+            // 按下时落在搜索框上的点击同样算区内（只认真实指针点击，键盘与手柄的合成点击 detail 为 0）：
+            // 聚焦搜索把框放大上移后，按在框底边缘的那一下抬起时已经落在历史面板上。
+            const inSearchBox = (e.detail > 0 && this._searchBoxPress)
+                || !!(e.target.closest && e.target.closest('.search-section'));
+            this._searchBoxPress = false;
+            if (!fromEngine && !inSearchBox && !searchHistoryContainer.contains(e.target)) {
                 this.hideSearchHistory();
             }
             const commandContainer = document.getElementById('search-command-container');
-            if (commandContainer && !commandContainer.contains(e.target) && !searchInput.contains(e.target)) {
+            if (commandContainer && !inSearchBox && !commandContainer.contains(e.target)) {
                 this.hideSearchCommandList();
             }
         });
@@ -1335,7 +1442,14 @@ class OOOInterface {
         });
         document.getElementById('back-right-panel').addEventListener('click', () => {
             const rpu = document.getElementById('right-panel-upper');
-            if (rpu && rpu.dataset.subView === 'customize-items') {
+            if (rpu && rpu.dataset.subView === 'feed-custom-add') {
+                this.closeFeedCustomAddView();
+            } else if (rpu && rpu.dataset.subView === 'feed-account') {
+                this.panelTransition(rpu, 'pop', () => this.showFeedSettingsInRightPanel(true));
+            } else if (rpu && typeof rpu.dataset.subView === 'string' && rpu.dataset.subView.indexOf('si-picker-') === 0) {
+                // SI 账户设置的选择子页：返回表单页（与面板其他子页同为 pop）。
+                this.backFromSiPicker(rpu);
+            } else if (rpu && rpu.dataset.subView === 'customize-items') {
                 this.backToContextMenuStyleView(rpu);
             } else if (rpu && (rpu.dataset.subView === 'quick-link-add' || rpu.dataset.subView === 'quick-link-edit')) {
                 const container = rpu.querySelector('.settings-menu-container');
@@ -1375,6 +1489,13 @@ class OOOInterface {
                             if (container && container._qlinput) {
                                 this.hideQuickLinksAddInterface(container, container._qlinput, container._qllist, container._qlbtn);
                             }
+                        } else if (rpu && rpu.dataset.subView === 'feed-custom-add') {
+                            this.closeFeedCustomAddView();
+                        } else if (rpu && rpu.dataset.subView === 'feed-account') {
+                            this.panelTransition(rpu, 'pop', () => this.showFeedSettingsInRightPanel(true));
+                        } else if (rpu && typeof rpu.dataset.subView === 'string' && rpu.dataset.subView.indexOf('si-picker-') === 0) {
+                            // SI 账户设置的选择子页：ESC 与顶部返回按钮一致，逐级回到表单页。
+                            this.backFromSiPicker(rpu);
                         } else if (rpu && (rpu.dataset.subView === 'widget-config' || rpu.dataset.subView === 'widget-type-picker')) {
                             // 小组件编辑/添加表单：ESC 返回列表（带滑出动画）。
                             const listContainer = rpu.querySelector('.widget-panel-list-container');
@@ -1764,6 +1885,14 @@ class OOOInterface {
             this.saveSettings();
         });
 
+        // 时间墙主开关：需手动开启；关闭时立即把视图收回壁纸模式。
+        document.getElementById('time-wall-toggle').addEventListener('change', (e) => {
+            this.settings.timeWallEnabled = e.target.checked;
+            this.applyTimeWallSettings();
+            this.saveSettings();
+            this.showNotification(e.target.checked ? '时间墙：开启' : '时间墙：关闭');
+        });
+
         // 暗色压暗壁纸开关：控制暗色模式下壁纸蒙版（主页面与侧边栏面板共用设置键）。
         document.getElementById('wallpaper-dim-toggle').addEventListener('change', (e) => {
             this.settings.wallpaperDarkDim = e.target.checked;
@@ -2095,7 +2224,8 @@ class OOOInterface {
             if (e.target.closest('.modal') ||
                 e.target.closest('.search-section') ||
                 e.target.closest('.engine-buttons') ||
-                e.target.closest('.quick-access-links')) return;
+                e.target.closest('.quick-access-links') ||
+                e.target.closest('#feed-view')) return;
             touchStartY = e.touches[0].pageY;
             touchActive = true;
         }, { passive: true });
@@ -2279,6 +2409,15 @@ class OOOInterface {
             quickLinksSelectSelected.addEventListener('click', (e) => {
                 e.stopPropagation();
                 this.showQuickLinksMenuInRightPanel();
+            });
+        }
+
+        // SI 账户设置：点击在右面板展开账户配置视图。
+        const siAccountSelected = document.getElementById('si-account-selected');
+        if (siAccountSelected) {
+            siAccountSelected.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.openSiAccountSettings();
             });
         }
 
@@ -5055,9 +5194,31 @@ renderContextMenuCustomizeView (rightPanelUpper) {
 
 // ---------- main/Script/core/mixins/VisualEffectsMixin.js ----------
 /**
- * 高级视觉效果：粒子与光晕的创建、启动和停止，按配色配置着色。
+ * 高级视觉效果：粒子、环境光晕与鼠标跟随光照的创建、启动和停止，按配色配置着色。
  * 由 main.js 通过 Object.assign 挂载到 OOOInterface.prototype。
  */
+
+const POINTER_EDGE_SELECTOR = [
+    '.search-container',
+    '.engine-btn',
+    '.quick-access-btn',
+    '.quick-access-sidebar-link',
+    '.quick-access-sidebar-add-btn',
+    '.quick-link-edit-save-btn',
+    '.quick-link-edit-cancel-btn',
+    '.search-command-item',
+    '.search-history-item',
+    '.widget-card',
+    '.select-selected',
+    '.apply-btn',
+    '.reset-btn',
+    '.close-btn',
+    '.header-action-btn',
+    '.settings-plus-btn',
+    // 底部铭牌是 div，不在下面的 button 兜底里，必须单独列出才有光照。
+    '.ooo-badge',
+    'button:not(.ooo-badge):not(.ocp-player-cover):not(.ocp-play-btn)'
+].join(',');
 
 const VisualEffectsMixin = {
     syncSimpleVisualMode() {
@@ -5085,6 +5246,7 @@ const VisualEffectsMixin = {
         this.glowOrbs = [];
         this.particleInterval = null;
         this.isAdvancedEffectsActive = false;
+        this.initPointerEdgeLight();
 
         // 动态模糊开启时立即预启动动画，等待 DOM 就绪后再启动。
         if (this.settings.dynamicBlur) {
@@ -5092,6 +5254,223 @@ const VisualEffectsMixin = {
                 this.startAdvancedVisualEffects();
             });
         }
+    },
+    initPointerEdgeLight() {
+        if (this._pointerEdgeLightBound) return;
+        this._pointerEdgeLightBound = true;
+
+        let frame = null;
+        let pointer = null;
+        let currentTarget = null;
+        let currentRect = null;
+        let currentRimX = '';
+        let currentRimY = '';
+        let currentGlowTransform = '';
+        let currentRadius = '';
+        let glow = null;
+        let edgeFrame = null;
+
+        const effectsEnabled = () => !!(this.settings.dynamicBlur && this.settings.enhancedDisplay);
+
+        // 元素直接挂在 body 下，样式与原因见 styles.css 的鼠标跟随光照。
+        const ensureElements = () => {
+            if (glow && glow.isConnected && edgeFrame && edgeFrame.isConnected) return;
+            glow = document.createElement('div');
+            glow.className = 'pointer-edge-glow';
+            edgeFrame = document.createElement('div');
+            edgeFrame.className = 'pointer-edge-frame';
+            // 描边与贴边柔光各自带 mask，mask 会连同子元素一起裁，所以并排挂在 frame 里。
+            for (const className of ['pointer-edge-rim', 'pointer-edge-bloom']) {
+                const layer = document.createElement('div');
+                layer.className = className;
+                edgeFrame.appendChild(layer);
+            }
+            document.body.append(glow, edgeFrame);
+            currentTarget = null;
+            currentRect = null;
+            currentRimX = '';
+            currentRimY = '';
+            currentGlowTransform = '';
+            currentRadius = '';
+        };
+
+        const clearTarget = () => {
+            if (glow) glow.classList.remove('is-active');
+            if (edgeFrame) edgeFrame.classList.remove('is-active');
+            currentTarget = null;
+            currentRect = null;
+        };
+
+        const hasChromaticVisual = (element) => {
+            const style = getComputedStyle(element);
+            const hasChromaticColor = (value) => {
+                const color = value.match(/[\d.]+/g);
+                if (!color || color.length < 3) return false;
+                const values = color.slice(0, 3).map(Number);
+                return Math.max(...values) - Math.min(...values) >= 18;
+            };
+            return hasChromaticColor(style.backgroundColor)
+                || hasChromaticColor(style.borderTopColor)
+                || style.backgroundImage.includes('gradient');
+        };
+
+        const isDisabled = (element) => element.matches(':disabled')
+            || element.getAttribute('aria-disabled') === 'true';
+
+        // 把圆角计算值按 CSS 简写规则展开成「左上 右上 右下 左下」四个值，
+        // 并按 scale 放大其中的长度；百分比原样保留。
+        const expandCorners = (radius, scale) => {
+            const [a, b = a, c = a, d = b] = radius.trim().split(/\s+/);
+            return [a, b, c, d].map((token) => {
+                const value = parseFloat(token);
+                return scale === 1 || token.endsWith('%') || !Number.isFinite(value) ? token : (value * scale).toFixed(2) + 'px';
+            });
+        };
+
+        // 指针下的控件每帧重新判定，不沿用上一帧的结果。
+        const resolveTarget = () => {
+            const source = document.elementFromPoint(pointer.clientX, pointer.clientY);
+            const target = source && source.closest(POINTER_EDGE_SELECTOR);
+            return target && !isDisabled(target) ? target : null;
+        };
+
+        // 光亮着的时候每帧跟一次。指针不动时它下方的内容也会变：点击后菜单收起、面板切换、
+        // 控件变色或被禁用。只在指针移动时判定的话，光会留在已经消失的控件上，
+        // 配色也会停在切换之前的判定结果上。
+        const tick = () => {
+            frame = null;
+            if (!pointer || !effectsEnabled()) {
+                clearTarget();
+                return;
+            }
+
+            const target = resolveTarget();
+            if (!target) {
+                clearTarget();
+                return;
+            }
+
+            const rect = target.getBoundingClientRect();
+            if (!(rect.width > 0 && rect.height > 0)) {
+                clearTarget();
+                return;
+            }
+
+            ensureElements();
+
+            if (currentTarget !== target) {
+                currentTarget = target;
+                currentRect = null;
+            }
+
+            const style = getComputedStyle(target);
+            // 聚焦搜索展开下拉时，搜索框与下拉拼成一张卡片：框的下沿被拉平、下边框也去掉了，
+            // 不再是边缘。光照范围取整张卡片，圆角上沿用搜索框、下沿用下拉，
+            // 否则会在拼接处画出一条不存在的亮线。
+            const panel = target.classList.contains('search-container')
+                && style.borderBottomLeftRadius === '0px'
+                && style.borderBottomRightRadius === '0px'
+                ? document.querySelector('.search-history-container.show, .search-command-container.show')
+                : null;
+            const panelRect = panel ? panel.getBoundingClientRect() : null;
+            const frameRect = panelRect ? {
+                left: Math.min(rect.left, panelRect.left),
+                top: Math.min(rect.top, panelRect.top),
+                width: Math.max(rect.right, panelRect.right) - Math.min(rect.left, panelRect.left),
+                height: Math.max(rect.bottom, panelRect.bottom) - Math.min(rect.top, panelRect.top)
+            } : rect;
+
+            // 圆角每帧重新读取：同一个控件的圆角会在悬停期间变化（聚焦搜索展开历史时搜索框下沿会拉平）。
+            // 控件被 transform 缩放时（聚焦搜索会把搜索框放大），圆角按同一比例放大，
+            // 否则边缘光在四角会切进控件内部。
+            const scale = target.offsetWidth ? Math.round(rect.width / target.offsetWidth * 1000) / 1000 : 1;
+            const corners = expandCorners(style.borderRadius, scale);
+            if (panel) corners.splice(2, 2, ...expandCorners(getComputedStyle(panel).borderRadius, 1).slice(2));
+            const borderRadius = corners.join(' ');
+            if (borderRadius !== currentRadius) {
+                currentRadius = borderRadius;
+                edgeFrame.style.borderRadius = borderRadius;
+            }
+
+            // 配色每帧重新判定：控件会在悬停期间变色，例如点击后变成选中态。
+            const themeColored = hasChromaticVisual(target);
+            glow.classList.toggle('is-neutral', !themeColored);
+            edgeFrame.classList.toggle('is-neutral', !themeColored);
+
+            // 几何与圆心只在变化时重写：指针在同一个控件里移动时只改渐变圆心与 glow 的位移。
+            if (!currentRect
+                || currentRect.left !== frameRect.left
+                || currentRect.top !== frameRect.top
+                || currentRect.width !== frameRect.width
+                || currentRect.height !== frameRect.height) {
+                currentRect = { left: frameRect.left, top: frameRect.top, width: frameRect.width, height: frameRect.height };
+                edgeFrame.style.left = frameRect.left + 'px';
+                edgeFrame.style.top = frameRect.top + 'px';
+                edgeFrame.style.width = frameRect.width + 'px';
+                edgeFrame.style.height = frameRect.height + 'px';
+            }
+
+            const rimX = (pointer.clientX - frameRect.left).toFixed(2) + 'px';
+            const rimY = (pointer.clientY - frameRect.top).toFixed(2) + 'px';
+            if (rimX !== currentRimX) {
+                currentRimX = rimX;
+                edgeFrame.style.setProperty('--rim-x', rimX);
+            }
+            if (rimY !== currentRimY) {
+                currentRimY = rimY;
+                edgeFrame.style.setProperty('--rim-y', rimY);
+            }
+            const glowTransform = `translate3d(${pointer.clientX.toFixed(2)}px, ${pointer.clientY.toFixed(2)}px, 0)`;
+            if (glowTransform !== currentGlowTransform) {
+                currentGlowTransform = glowTransform;
+                glow.style.transform = glowTransform;
+            }
+            glow.classList.add('is-active');
+            edgeFrame.classList.add('is-active');
+
+            frame = requestAnimationFrame(tick);
+        };
+
+        const handlePointerMove = (event) => {
+            if (event.pointerType === 'touch') return;
+            pointer = { clientX: event.clientX, clientY: event.clientY };
+            if (!effectsEnabled()) {
+                clearPointerLight();
+                return;
+            }
+            if (!frame) frame = requestAnimationFrame(tick);
+        };
+
+        // 指针不动而内容在指针下方滚动（面板内滚动、列表滚动）时，光要跟着指针下的控件走。
+        const follow = () => {
+            if (pointer && effectsEnabled() && !frame) frame = requestAnimationFrame(tick);
+        };
+
+        const clearPointerLight = () => {
+            pointer = null;
+            if (frame) {
+                cancelAnimationFrame(frame);
+                frame = null;
+            }
+            clearTarget();
+        };
+
+        document.addEventListener('pointermove', handlePointerMove, { passive: true });
+        document.addEventListener('scroll', follow, { capture: true, passive: true });
+        document.addEventListener('pointerout', (event) => {
+            if (!event.relatedTarget) clearPointerLight();
+        });
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) clearPointerLight();
+        });
+        window.addEventListener('blur', clearPointerLight);
+
+        this._pointerEdgeSync = () => {
+            if (!effectsEnabled()) clearPointerLight();
+        };
+    },
+    syncPointerEdgeLight() {
+        if (this._pointerEdgeSync) this._pointerEdgeSync();
     },
     startAdvancedVisualEffects() {
         if (this.isAdvancedEffectsActive) return;
@@ -5178,24 +5557,36 @@ const VisualEffectsMixin = {
             const orb = document.createElement('div');
             orb.className = 'glow-orb';
 
-            const size = Math.random() * 150 + 120;
+            const size = Math.random() * 180 + 240;
             const left = Math.random() * 80 + 10;
             const top = Math.random() * 80 + 10;
             const delay = Math.random() * -20;
 
-            // 柔边由渐变自身绘制：本色渐变到同色但 alpha 为 0。
+            // 柔边由渐变自身绘制：本色按衰减曲线渐变到同色但 alpha 为 0。
             // 不要改回 `background: ${colors[i]}` 加 CSS 的 filter: blur(60px)：带滤镜的动画元素
             // 每帧都要重算，实测 60fps 会掉到 20fps（详见 styles.css 中 .glow-orb 的注释）。
             // 透明端必须写 rgba(r, g, b, 0) 而不是 `transparent`：后者是 rgba(0, 0, 0, 0)，
             // 与本色的插值会经过灰色，光晕边缘发脏。
-            const fade = colors[i].replace(/[\d.]+\s*\)$/, '0)');
+            const color = colors[i];
+            const alphaMatch = color.match(/([\d.]+)\s*\)$/);
+            const prefix = color.replace(/[\d.]+\s*\)$/, '');
+            // 衰减按 (1 - t)² 采样成 9 个色标：核心更亮，外圈拖出更长的柔光，没有可见的圆盘边缘；
+            // 只取 3 个中间色标时，线性分段在每个折点处都会显出一圈环带。
+            // 主题文件里的色值若不是 rgba(...) 结尾，解析不出 alpha，退回两色标的线性衰减。
+            let gradient = `radial-gradient(circle, ${color} 0%, ${prefix}0) 70%)`;
+            if (alphaMatch) {
+                const stop = (ratio) => prefix + (parseFloat(alphaMatch[1]) * ratio).toFixed(3) + ')';
+                const steps = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1];
+                const stops = steps.map((t) => `${stop((1 - t) * (1 - t))} ${t * 100}%`).join(', ');
+                gradient = `radial-gradient(circle, ${stops})`;
+            }
 
             orb.style.cssText = `
                 width: ${size}px;
                 height: ${size}px;
                 left: ${left}%;
                 top: ${top}%;
-                background: radial-gradient(circle, ${colors[i]} 0%, ${fade} 70%);
+                background: ${gradient};
                 animation-delay: ${delay}s;
             `;
 
@@ -5222,12 +5613,23 @@ const CustomSelectMixin = {
             const selectItems = select.querySelectorAll('.select-item');
             const hiddenSelect = select.querySelector('select');
 
+            // 自定义下拉的可见触发区不是原生控件，需要自行进入 Tab 顺序并支持键盘打开。
+            selected.tabIndex = 0;
+            selected.setAttribute('role', 'button');
+            selected.setAttribute('aria-haspopup', 'dialog');
+
             // 点击选中区域显示或隐藏选项。
             selected.addEventListener('click', (e) => {
                 e.stopPropagation();
                 e.preventDefault();
 
                 this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
+            });
+
+            selected.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                selected.click();
             });
 
             // 点击选项更新选中值。
@@ -5492,9 +5894,9 @@ const ThemeMixin = {
         };
 
         // 「不使用主题」选项：允许用户主动关闭主题功能。
-        addItem('', '自定义主题（不使用主题）', () => {
+        addItem('', '手动配置（不使用主题）', () => {
             this.deactivateTheme();
-            if (selectedDisplay) selectedDisplay.textContent = '自定义主题';
+            if (selectedDisplay) selectedDisplay.textContent = '手动配置';
             hiddenSelect.value = '';
             this.applySettings();
         });
@@ -5522,9 +5924,9 @@ const ThemeMixin = {
             itemsContainer.querySelector('.select-item[data-value=""]')?.classList.add('selected');
         }
 
-        // 更新顶部显示：无主题或被手动定制时显示「自定义主题」。
+        // 更新顶部显示：无主题或被手动定制时显示「手动配置」，避免与已导入的自定义主题混淆。
         if (selectedDisplay) {
-            selectedDisplay.textContent = (themeActive && !this.isThemeCustomized()) ? this.themes[this.settings.theme].info.name : '自定义主题';
+            selectedDisplay.textContent = (themeActive && !this.isThemeCustomized()) ? this.themes[this.settings.theme].info.name : '手动配置';
         }
     },
     handleThemeUpload(file) {
@@ -6024,7 +6426,8 @@ const ColorMixin = {
         const colorConfig = this.getColorConfig();
 
         // 先移除所有旧配色方案类，再加回当前方案。
-        const colorClasses = ['color-scheme-green', 'color-scheme-blue', 'color-scheme-black-white', 'color-scheme-tianyi-blue', 'color-scheme-vibrant-red', 'color-scheme-classic-gold', 'color-scheme-isolation', 'color-scheme-custom', 'color-scheme-theme-add'];
+        // 与 color.js 的配色方案一一对应：漏掉哪一个，切换到该方案时旧方案的类名会残留在 body 上
+        const colorClasses = ['color-scheme-green', 'color-scheme-blue', 'color-scheme-black-white', 'color-scheme-tianyi-blue', 'color-scheme-vibrant-red', 'color-scheme-classic-gold', 'color-scheme-isolation', 'color-scheme-earth', 'color-scheme-custom', 'color-scheme-theme-add'];
         body.classList.remove(...colorClasses);
         body.classList.add('color-scheme-' + scheme);
 
@@ -6124,26 +6527,31 @@ const StatusBarMixin = {
             onlineUpdateToggle.checked = this.settings.onlineRollingUpdate;
         }
     },
-    formatStatusBarDateTime(date) {
+    formatStatusBarDate(date) {
         const pad = (value) => String(value).padStart(2, '0');
-        const year = date.getFullYear();
-        const month = pad(date.getMonth() + 1);
-        const day = pad(date.getDate());
+        return `${date.getFullYear()}年${pad(date.getMonth() + 1)}月${pad(date.getDate())}日`;
+    },
+    formatStatusBarTime(date) {
+        const pad = (value) => String(value).padStart(2, '0');
         const hours = pad(date.getHours());
         const minutes = pad(date.getMinutes());
         const seconds = pad(date.getSeconds());
 
         if (this.settings.showStatusBarSeconds) {
-            return `${year}年${month}月${day}日 ${hours}:${minutes}:${seconds}`;
+            return `${hours}:${minutes}:${seconds}`;
         }
 
-        return `${year}年${month}月${day}日 ${hours}:${minutes}`;
+        return `${hours}:${minutes}`;
     },
     updateStatusBarText() {
         const statusBar = document.getElementById('status-bar');
         if (!statusBar) return;
 
-        statusBar.textContent = this.formatStatusBarDateTime(new Date());
+        const dateEl = statusBar.querySelector('.status-bar-date');
+        const timeEl = statusBar.querySelector('.status-bar-time');
+        const now = new Date();
+        if (dateEl) dateEl.textContent = this.formatStatusBarDate(now);
+        if (timeEl) timeEl.textContent = this.formatStatusBarTime(now);
     },
     stopStatusBarTimer() {
         if (this.statusBarTimer) {
@@ -6264,6 +6672,20 @@ const StatusBarMixin = {
         const statusBar = document.getElementById('status-bar');
         if (!statusBar) return null;
 
+        // 只有时间墙的大时钟需要覆盖上部区域取样；信息流里已缩成顶部小钟。
+        const inTimeWall = document.body.classList.contains('time-wall-mode')
+            && !document.body.classList.contains('feed-mode');
+        if (inTimeWall) {
+            const sampleWidth = Math.max(320, viewportWidth * 0.5);
+            const sampleHeight = Math.min(viewportHeight * 0.3, 280);
+            return {
+                x: Math.max(0, (viewportWidth - sampleWidth) / 2),
+                y: 0,
+                width: Math.min(sampleWidth, viewportWidth),
+                height: Math.min(sampleHeight, viewportHeight)
+            };
+        }
+
         const rect = statusBar.getBoundingClientRect();
         const sampleWidth = Math.max(120, rect.width * 0.42);
         const sampleHeight = Math.max(18, rect.height * 0.7);
@@ -6311,23 +6733,63 @@ const StatusBarMixin = {
             return null;
         }
     },
-    async updateStatusBarTextContrast() {
-        const statusBar = document.getElementById('status-bar');
-        if (!statusBar) return;
+    /**
+     * 取取样区域的平均颜色，作为高级视觉效果下时钟的「高斯模糊配色」。
+     */
+    getAverageColorFromCanvas(context, sampleRect) {
+        try {
+            const imageData = context.getImageData(
+                Math.round(sampleRect.x),
+                Math.round(sampleRect.y),
+                Math.max(1, Math.round(sampleRect.width)),
+                Math.max(1, Math.round(sampleRect.height))
+            );
 
+            let red = 0;
+            let green = 0;
+            let blue = 0;
+            let pixelCount = 0;
+            const { data } = imageData;
+
+            for (let index = 0; index < data.length; index += 4) {
+                const alpha = data[index + 3] / 255;
+                if (alpha <= 0) continue;
+
+                red += data[index] * alpha;
+                green += data[index + 1] * alpha;
+                blue += data[index + 2] * alpha;
+                pixelCount += alpha;
+            }
+
+            if (pixelCount === 0) {
+                return null;
+            }
+
+            return {
+                r: red / pixelCount,
+                g: green / pixelCount,
+                b: blue / pixelCount
+            };
+        } catch (error) {
+            return null;
+        }
+    },
+    /**
+     * 按壁纸在指定区域的亮度给出文字明暗，并附带平均颜色（高斯模糊配色用）。
+     * 无法取样时返回 null。
+     */
+    async computeWallpaperTextTone(sampleRect) {
         const wallpaperUrl = this.getWallpaperUrl();
         const hasWallpaper = !!(wallpaperUrl && this.wallpaperMain && this.wallpaperMain.classList.contains('active'));
 
-        if (!hasWallpaper) {
-            this.applyStatusBarTextTone(this.getFallbackStatusBarTextTone());
-            return;
+        if (!hasWallpaper || !sampleRect) {
+            return null;
         }
 
         const analysisUrl = wallpaperUrl;
         const image = await this.ensureWallpaperAnalysisImage(analysisUrl);
         if (!image || analysisUrl !== this.getWallpaperUrl()) {
-            this.applyStatusBarTextTone(this.getFallbackStatusBarTextTone());
-            return;
+            return null;
         }
 
         const viewportWidth = Math.max(1, window.innerWidth);
@@ -6338,31 +6800,146 @@ const StatusBarMixin = {
 
         const context = canvas.getContext('2d', { willReadFrequently: true });
         if (!context) {
-            this.applyStatusBarTextTone(this.getFallbackStatusBarTextTone());
-            return;
+            return null;
         }
 
         this.drawWallpaperPreviewToCanvas(context, viewportWidth, viewportHeight, image);
 
-        const sampleRect = this.getStatusBarSampleRect(viewportWidth, viewportHeight);
-        if (!sampleRect) {
-            this.applyStatusBarTextTone(this.getFallbackStatusBarTextTone());
-            return;
-        }
-
         const brightness = this.getAverageBrightnessFromCanvas(context, sampleRect);
         if (brightness === null) {
-            this.applyStatusBarTextTone(this.getFallbackStatusBarTextTone());
+            return null;
+        }
+
+        return {
+            mode: brightness >= 160 ? 'dark' : 'light',
+            brightness,
+            color: this.getAverageColorFromCanvas(context, sampleRect)
+        };
+    },
+    /**
+     * 高级视觉效果下，时钟文字改用取样区域的平均色（近似高斯模糊后的配色），
+     * 按背景明暗压到可读的亮度，保留色相。
+     */
+    applyBlurredClockColor(color, brightness) {
+        const statusBar = document.getElementById('status-bar');
+        if (!statusBar || !color) return;
+
+        const red = color.r / 255;
+        const green = color.g / 255;
+        const blue = color.b / 255;
+        const max = Math.max(red, green, blue);
+        const min = Math.min(red, green, blue);
+        const lightness = (max + min) / 2;
+        let hue = 0;
+        let saturation = 0;
+
+        if (max !== min) {
+            const delta = max - min;
+            saturation = lightness > 0.5
+                ? delta / (2 - max - min)
+                : delta / (max + min);
+
+            if (max === red) {
+                hue = ((green - blue) / delta + (green < blue ? 6 : 0));
+            } else if (max === green) {
+                hue = ((blue - red) / delta + 2);
+            } else {
+                hue = ((red - green) / delta + 4);
+            }
+            hue *= 60;
+        }
+
+        const targetLightness = brightness >= 160 ? 0.34 : 0.82;
+        const softSaturation = Math.min(0.8, Math.max(0.5, saturation));
+        const colorString = `hsl(${Math.round(hue)}, ${Math.round(softSaturation * 100)}%, ${Math.round(targetLightness * 100)}%)`;
+        statusBar.style.setProperty('--status-bar-text-color', colorString);
+    },
+    /**
+     * 把当前壁纸实时画到画布上并做高斯模糊，作为时钟文字的填充图。
+     * 只在壁纸切换时重新生成，生成后缓存在内存里。
+     */
+    async buildBlurredWallpaperTexture() {
+        const wallpaperUrl = this.getWallpaperUrl();
+        if (!wallpaperUrl) return null;
+        if (this._clockBlurTexture && this._clockBlurTexture.url === wallpaperUrl) {
+            return this._clockBlurTexture.dataUrl;
+        }
+
+        const image = await this.ensureWallpaperAnalysisImage(wallpaperUrl);
+        if (!image || wallpaperUrl !== this.getWallpaperUrl()) {
+            return null;
+        }
+
+        try {
+            const size = 720;
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const context = canvas.getContext('2d');
+            if (!context) return null;
+
+            // 放大一点再模糊，避免模糊把四周变透明。
+            const scale = Math.max(size / image.width, size / image.height) * 1.25;
+            const drawWidth = image.width * scale;
+            const drawHeight = image.height * scale;
+            const x = (size - drawWidth) / 2;
+            const y = (size - drawHeight) / 2;
+
+            context.filter = 'blur(36px) saturate(1.3)';
+            context.drawImage(image, x, y, drawWidth, drawHeight);
+            context.drawImage(image, x, y, drawWidth, drawHeight);
+
+            const dataUrl = canvas.toDataURL('image/png');
+            this._clockBlurTexture = { url: wallpaperUrl, dataUrl };
+            return dataUrl;
+        } catch (error) {
+            return null;
+        }
+    },
+    async updateStatusBarTextContrast() {
+        const statusBar = document.getElementById('status-bar');
+        if (!statusBar) return;
+
+        const sampleRect = this.getStatusBarSampleRect(
+            Math.max(1, window.innerWidth),
+            Math.max(1, window.innerHeight)
+        );
+        const result = await this.computeWallpaperTextTone(sampleRect);
+        this.applyStatusBarTextTone(result ? result.mode : this.getFallbackStatusBarTextTone());
+
+        // 「高级视觉效果」即 dynamicBlur（设置页里的高级视觉效果开关）；增强显示也一并生效。
+        // 时间墙与信息流共用同一套模糊配色，进入信息流不重算，避免颜色突然消失。
+        const useBlurPalette = document.body.classList.contains('time-wall-mode')
+            && (this.settings.dynamicBlur || this.settings.enhancedDisplay)
+            && result
+            && result.color;
+
+        if (!useBlurPalette) {
+            statusBar.classList.remove('clock-blur-palette');
             return;
         }
 
-        this.applyStatusBarTextTone(brightness >= 160 ? 'dark' : 'light');
+        // 先把模糊背景图准备好，再开启文字填充，避免出现“字透明但还没图”的空档。
+        const texture = await this.buildBlurredWallpaperTexture();
+        if (!texture) {
+            statusBar.classList.remove('clock-blur-palette');
+            return;
+        }
+
+        // 日期用模糊区域的平均色，时间直接用实时模糊后的背景图填充。
+        this.applyBlurredClockColor(result.color, result.brightness);
+        statusBar.style.setProperty('--clock-blur-image', `url("${texture}")`);
+        statusBar.style.setProperty(
+            '--clock-blur-overlay',
+            result.mode === 'dark' ? 'rgba(0, 0, 0, 0.52)' : 'rgba(255, 255, 255, 0.56)'
+        );
+        statusBar.classList.add('clock-blur-palette');
     },
     startStatusBarTimer() {
         this.stopStatusBarTimer();
 
-        const shouldShow = this.settings.statusBarEnabled;
-        if (!shouldShow) {
+        // 状态栏关着时也允许在时间墙/信息流里走时，这块钟此时就是时钟本身。
+        if (!this.settings.statusBarEnabled && this.viewStage < 2) {
             return;
         }
 
@@ -6390,18 +6967,28 @@ const StatusBarMixin = {
         const statusBar = document.getElementById('status-bar');
         if (!statusBar) return;
 
-        const shouldShow = this.settings.statusBarEnabled;
+        // 时间墙/信息流里状态栏本身就是时钟，即使「状态栏」开关关着也必须显示。
+        const inExtendedStage = this.viewStage >= 2;
+        const shouldShow = this.settings.statusBarEnabled || inExtendedStage;
 
         if (!shouldShow) {
             statusBar.classList.remove('visible');
-            statusBar.textContent = '';
             this.stopStatusBarTimer();
             document.documentElement.style.setProperty('--status-bar-offset', '10px');
             return;
         }
 
         statusBar.classList.add('visible');
-        document.documentElement.style.setProperty('--status-bar-offset', '44px');
+        document.documentElement.style.setProperty(
+            '--status-bar-offset',
+            this.settings.statusBarEnabled ? '44px' : '10px'
+        );
+
+        if (!this.settings.statusBarEnabled) {
+            // 仅因时间墙而显示：由 TimeWallMixin 负责启动计时与取色。
+            return;
+        }
+
         this.startStatusBarTimer();
         this.updateStatusBarTextContrast();
     },
@@ -10921,6 +11508,27 @@ const WallpaperMixin = {
         }
 
         this.isScrolled = true;
+        // 进入壁纸模式即回到视图层级第 1 层，清掉可能残留的时间墙/信息流标记。
+        const wasExtendedStage = this.viewStage >= 2;
+        if (this._timeWallExitTimer) {
+            clearTimeout(this._timeWallExitTimer);
+            this._timeWallExitTimer = null;
+        }
+        if (this._timeWallPhaseTimer) {
+            clearTimeout(this._timeWallPhaseTimer);
+            this._timeWallPhaseTimer = null;
+        }
+        document.body.classList.remove(
+            'time-wall-mode', 'feed-mode', 'time-wall-returning',
+            'time-wall-collapsed', 'time-wall-leaving', 'clock-shrinking',
+            'status-bar-clock-exit', 'status-bar-hidden'
+        );
+        this.resetStatusTextTransforms();
+        this.disableClockBlur(0);
+        this.viewStage = 1;
+        if (wasExtendedStage) {
+            this.releaseClockInStatusBar();
+        }
 
         // 进入壁纸模式后侧边栏的显隐改由固定配置接管（下面 rAF 里同步），
         // 当前 hover 推入状态立即作废。必须在后面的 transform 计算之前清掉，
@@ -11038,6 +11646,8 @@ const WallpaperMixin = {
         }
 
         this.isScrolled = false;
+        // 退出壁纸模式时一并清掉时间墙/信息流层级。
+        this.clearTimeWallState();
 
         // 退出壁纸模式后侧边栏是否固定由下面的 syncWidgetPanelsForWallpaper 决定，
         // 壁纸模式里的 hover 推入先作废，避免回主页后壁纸停在偏移位置。
@@ -11376,235 +11986,499 @@ const WallpaperMixin = {
     },
 };
 
-// ---------- main/Script/core/quicklinks-export.js ----------
+// ---------- main/Script/core/mixins/TimeWallMixin.js ----------
 /**
- * 快速访问链接的导入与导出：导出为 JSON 文件，导入时兼容 { links: [...] } 与纯数组两种结构。
+ * 时间墙与信息流：壁纸模式下继续上滑，状态栏自身连续放大成顶部大时钟；
+ * 再上滑进入信息流，同一个状态栏再连续缩小成顶部小时钟。
+ * 视图层级为 首页 → 壁纸 → 时间墙 → 信息流，进退统一由 advanceViewStage / retreatViewStage 驱动。
+ * 由 main.js 通过 Object.assign 挂载到 OOOInterface.prototype。
  */
-const QuickLinksExporter = (function () {
-    'use strict';
 
-    /**
-     * 构建导出数据（JSON 结构）。
-     * @param {Object} ooo OOOInterface 实例
-     * @returns {Object} 导出数据对象
-     */
-    function buildExportData(ooo) {
-        var links = [];
-        if (ooo && ooo.settings && Array.isArray(ooo.settings.quickLinks)) {
-            links = ooo.settings.quickLinks.filter(function (link) {
-                return link && link.name && link.url;
-            }).map(function (link) {
-                return { name: link.name, url: link.url };
-            });
+const VIEW_STAGE_HOME = 0;
+const VIEW_STAGE_WALLPAPER = 1;
+const VIEW_STAGE_TIME_WALL = 2;
+const VIEW_STAGE_FEED = 3;
+
+const TimeWallMixin = {
+    advanceViewStage() {
+        if (!this.isScrolled) {
+            this.showWallpaper();
+            return;
+        }
+        if (this.viewStage <= VIEW_STAGE_WALLPAPER) {
+            this.enterTimeWall();
+            return;
+        }
+        if (this.viewStage === VIEW_STAGE_TIME_WALL) {
+            this.enterFeed();
+        }
+    },
+    retreatViewStage() {
+        if (this.viewStage >= VIEW_STAGE_FEED) {
+            this.exitFeed();
+            return;
+        }
+        if (this.viewStage === VIEW_STAGE_TIME_WALL) {
+            this.exitTimeWall();
+            return;
+        }
+        if (this.isScrolled) {
+            this.restoreHomepage();
+        }
+    },
+    enterTimeWall() {
+        if (!this.settings.timeWallEnabled || this.viewStage >= VIEW_STAGE_TIME_WALL) return;
+
+        // 先记下普通单行状态栏里日期、时间的位置，切换布局后从旧位置接过去。
+        const dateRect = this.captureStatusDateRect();
+        const timeRect = this.captureStatusTimeRect();
+
+        this.viewStage = VIEW_STAGE_TIME_WALL;
+        document.body.classList.add('time-wall-mode');
+        document.body.classList.remove('feed-mode');
+        this.enableClockBlur();
+        this.showClockInStatusBar();
+        this.animateStatusDate(dateRect, 320);
+        this.animateStatusTime(timeRect, 320);
+    },
+    exitTimeWall() {
+        if (this.viewStage < VIEW_STAGE_TIME_WALL) return;
+
+        this.viewStage = VIEW_STAGE_WALLPAPER;
+        if (this._timeWallPhaseTimer) {
+            clearTimeout(this._timeWallPhaseTimer);
+            this._timeWallPhaseTimer = null;
+        }
+        if (this._timeWallExitTimer) {
+            clearTimeout(this._timeWallExitTimer);
+            this._timeWallExitTimer = null;
         }
 
-        return {
-            app: 'OOOInterface',
-            type: 'quick-links',
-            version: (typeof VERSION !== 'undefined') ? VERSION : '',
-            exportedAt: new Date().toISOString(),
-            links: links
+        this.resetStatusTextTransforms();
+
+        const bar = document.getElementById('status-bar');
+        const dateEl = document.querySelector('#status-bar .status-bar-date');
+        const timeEl = document.querySelector('#status-bar .status-bar-time');
+        if (!bar || !dateEl || !timeEl) {
+            this.finishTimeWallExit(null, 0);
+            return;
+        }
+
+        // 大钟当前所在位置。
+        const bigDate = dateEl.getBoundingClientRect();
+        const bigTime = timeEl.getBoundingClientRect();
+
+        // 临时切到退出后的单行布局，量出日期/时间最终应该落在哪里，再切回来。
+        // 这一步只读一次布局，动画期间不再测量，全部交给 transform。
+        bar.classList.add('no-transition');
+        document.body.classList.add('time-wall-collapsed');
+        const finalDate = dateEl.getBoundingClientRect();
+        const finalTime = timeEl.getBoundingClientRect();
+        document.body.classList.remove('time-wall-collapsed');
+        bar.offsetHeight;
+        bar.classList.remove('no-transition');
+
+        document.body.classList.add('time-wall-leaving');
+
+        // 大钟保持当前字号与模糊纹理，只用 transform 连续缩小并移到最终位置；
+        // 动画结束时在最终布局原位收尾，整段没有淡出淡入的空档。
+        const duration = 400;
+        this.disableClockBlur(duration + 20);
+        this.shrinkStatusItem(dateEl, bigDate, finalDate, duration);
+        this.shrinkStatusItem(timeEl, bigTime, finalTime, duration);
+        this.animateStatusWeight(duration);
+        this.blurStatusBarAtEnd(bar, duration);
+
+        this._timeWallExitTimer = setTimeout(() => {
+            this._timeWallExitTimer = null;
+            if (this.viewStage >= VIEW_STAGE_TIME_WALL) return;
+            this.finishTimeWallExit(bar, 0);
+        }, duration + 20);
+    },
+    /**
+     * 把元素从大钟里的位置连续缩到单行状态栏里的最终位置。
+     * 动画只改 transform，不重排文字，也不逐帧读取布局。
+     */
+    shrinkStatusItem(el, fromRect, toRect, duration) {
+        if (!fromRect || !toRect) return;
+
+        const scale = Math.max(0.01, toRect.height / Math.max(1, fromRect.height));
+        const dx = Math.round(
+            (toRect.left + toRect.width / 2) - (fromRect.left + fromRect.width / 2)
+        );
+        const dy = Math.round(
+            (toRect.top + toRect.height / 2) - (fromRect.top + fromRect.height / 2)
+        );
+
+        el.style.transformOrigin = 'center center';
+        el.style.willChange = 'transform';
+        el.style.transition = 'none';
+        el.style.transform = '';
+        // 先刷一次样式，让下面的过渡从「未偏移」状态开始。
+        el.getBoundingClientRect();
+        el.style.transition = `transform ${duration}ms cubic-bezier(0.4, 0, 0.2, 1)`;
+        el.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
+    },
+    /**
+     * 只在缩小行进途中加模糊：出现和消失都在动画进行中完成，
+     * 收尾之前已经回到清晰，结束时不再有任何模糊变化。
+     * 模糊加在状态栏父级上，按屏幕像素计算，不会被缩小后的 transform 一起缩掉。
+     */
+    blurStatusBarAtEnd(bar, duration) {
+        if (!bar) return;
+        const peakTime = Math.round(duration * 0.45);
+        const peak = 4;
+
+        if (this._clockBlurAnimation) {
+            this._clockBlurAnimation.cancel();
+            this._clockBlurAnimation = null;
+        }
+        if (this._timeWallBlurTimer) {
+            clearTimeout(this._timeWallBlurTimer);
+            this._timeWallBlurTimer = null;
+        }
+
+        // 用关键帧把模糊绑定在缩小动画的时间轴上：
+        // 0% 清晰 → 45% 峰值 → 70% 已完全清晰 → 100% 保持清晰。
+        // 这样出现和消失都发生在行进中，离结束还有一段干净的缩小。
+        bar.style.willChange = 'filter';
+        this._clockBlurAnimation = bar.animate([
+            { filter: 'blur(0px)', offset: 0, easing: 'ease-out' },
+            { filter: `blur(${peak}px)`, offset: 0.45, easing: 'ease-out' },
+            { filter: 'blur(0px)', offset: 0.7 },
+            { filter: 'blur(0px)', offset: 1 },
+        ], { duration, easing: 'linear', fill: 'none' });
+
+        // 模糊最重时把时钟从模糊纹理配色切回最终纯色，颜色变化藏在模糊里。
+        this._timeWallBlurTimer = setTimeout(() => {
+            this._timeWallBlurTimer = null;
+            if (this.viewStage >= VIEW_STAGE_TIME_WALL) return;
+
+            bar.classList.remove('clock-blur-palette');
+            this.applyStatusBarTextTone(
+                this.statusBarContrastMode || this.getFallbackStatusBarTextTone()
+            );
+        }, peakTime);
+    },
+    /**
+     * 字重跟着缩小的节奏从 900/700 连续变到 500，和进入时的粗细过渡对称。
+     * 与 transform 同长，收尾时字重已到 500，不会在最后一帧跳变。
+     */
+    animateStatusWeight(duration) {
+        if (this._clockWeightAnimations) {
+            this._clockWeightAnimations.forEach((animation) => animation.cancel());
+        }
+        this._clockWeightAnimations = [];
+
+        const els = document.querySelectorAll(
+            '#status-bar .status-bar-date, #status-bar .status-bar-time'
+        );
+        els.forEach((el) => {
+            const from = window.getComputedStyle(el).fontWeight;
+            if (!from || from === '500') return;
+            this._clockWeightAnimations.push(
+                el.animate(
+                    [{ fontWeight: from }, { fontWeight: '500' }],
+                    {
+                        // 和缩小动画同长，粗细变化贯穿整段行进，收尾时正好到 500。
+                        duration,
+                        easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+                        fill: 'forwards',
+                    }
+                )
+            );
+        });
+    },
+    /**
+     * 缩小动画结束：此时视觉位置已经和单行状态栏完全重合，
+     * 关掉过渡一步切到最终布局并清掉 transform，看起来是同一块字缩小到位。
+     */
+    finishTimeWallExit(bar, delay) {
+        const finalize = () => {
+            const statusBar = bar || document.getElementById('status-bar');
+            if (statusBar) statusBar.classList.add('no-transition');
+            this.resetStatusTextTransforms();
+            document.body.classList.remove(
+                'time-wall-mode', 'feed-mode', 'time-wall-returning',
+                'time-wall-collapsed', 'time-wall-leaving', 'clock-shrinking',
+                'status-bar-clock-exit', 'status-bar-hidden'
+            );
+            // 状态栏开关关着时，这块钟缩小完就收回，不再留在顶部。
+            if (!this.settings.statusBarEnabled && statusBar) {
+                statusBar.classList.remove('visible');
+                this.stopStatusBarTimer();
+                document.documentElement.style.setProperty('--status-bar-offset', '10px');
+            }
+            if (statusBar) {
+                statusBar.offsetHeight;
+                statusBar.classList.remove('no-transition');
+            }
+            if (typeof this.onLeaveFeed === 'function') this.onLeaveFeed();
+            this.updateStatusBarTextContrast();
         };
-    }
 
+        if (delay > 0) {
+            setTimeout(finalize, delay);
+            return;
+        }
+        finalize();
+    },
+    captureStatusDateRect() {
+        const dateEl = document.querySelector('#status-bar .status-bar-date');
+        return dateEl ? dateEl.getBoundingClientRect() : null;
+    },
+    captureStatusTimeRect() {
+        const timeEl = document.querySelector('#status-bar .status-bar-time');
+        return timeEl ? timeEl.getBoundingClientRect() : null;
+    },
     /**
-     * 生成导出文件名，如 OOOInterface-QuickLinks-20260806-153000.json。
+     * 状态栏在单行 / 两行之间切换时，日期与时间都会换位。
+     * 这里把元素从旧位置平滑接到新布局位置：同一帧写入反向偏移，
+     * 之后让偏移随动画衰减到 0，元素本身始终跟随真实布局。
      */
-    function buildFileName() {
-        var now = new Date();
-        var pad = function (n) {
-            return n < 10 ? '0' + n : '' + n;
-        };
-        return 'OOOInterface-QuickLinks-' +
-            now.getFullYear() +
-            pad(now.getMonth() + 1) +
-            pad(now.getDate()) + '-' +
-            pad(now.getHours()) +
-            pad(now.getMinutes()) +
-            pad(now.getSeconds()) +
-            '.json';
-    }
+    animateStatusDate(fromRect, duration = 700) {
+        this.animateStatusItem('_statusDateRaf', '#status-bar .status-bar-date', fromRect, duration);
+    },
+    animateStatusTime(fromRect, duration = 700) {
+        this.animateStatusItem('_statusTimeRaf', '#status-bar .status-bar-time', fromRect, duration);
+    },
+    animateStatusItem(rafKey, selector, fromRect, duration) {
+        const el = document.querySelector(selector);
+        if (!fromRect || !el || !duration) return;
 
-    /**
-     * 将数据对象以 JSON 格式下载。
-     */
-    function downloadJson(data, filename) {
-        var json = JSON.stringify(data, null, 2);
-        var blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-        var url = URL.createObjectURL(blob);
-
-        var a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-
-        setTimeout(function () {
-            URL.revokeObjectURL(url);
-            if (a.parentNode) {
-                a.parentNode.removeChild(a);
-            }
-        }, 0);
-    }
-
-    /**
-     * 导出当前快速访问链接。
-     * @param {Object} ooo OOOInterface 实例
-     * @returns {boolean} 是否成功导出
-     */
-    function exportQuickLinks(ooo) {
-        var data = buildExportData(ooo);
-
-        if (!data.links.length) {
-            if (ooo && typeof ooo.showNotification === 'function') {
-                ooo.showNotification('没有可导出的快速访问链接');
-            }
-            return false;
+        if (this[rafKey]) {
+            cancelAnimationFrame(this[rafKey]);
+            this[rafKey] = null;
         }
 
-        downloadJson(data, buildFileName());
+        const startCenterX = fromRect.left + fromRect.width / 2;
+        const startCenterY = fromRect.top + fromRect.height / 2;
+        const startTime = window.performance && performance.now ? performance.now() : Date.now();
+        const ease = (progress) => 1 - Math.pow(1 - progress, 3);
 
-        if (ooo && typeof ooo.showNotification === 'function') {
-            ooo.showNotification('已导出 ' + data.links.length + ' 个快速访问链接');
-        }
-        return true;
-    }
+        el.style.willChange = 'transform';
 
-    return {
-        buildExportData: buildExportData,
-        exportQuickLinks: exportQuickLinks
-    };
-})();
+        // 切换布局后立刻量一次自然位置，并在同一帧内把元素拉回旧位置，
+        // 保证切换后的第一帧不会先闪到新位置。
+        el.style.transform = 'none';
+        const naturalRect = el.getBoundingClientRect();
+        const offsetX = startCenterX - (naturalRect.left + naturalRect.width / 2);
+        const offsetY = startCenterY - (naturalRect.top + naturalRect.height / 2);
+        el.style.transform = `translate(${Math.round(offsetX)}px, ${Math.round(offsetY)}px)`;
 
-/**
- * 快速访问链接导入模块：支持导入导出生成的 JSON 文件（含 { links: [...] } 结构）或纯链接数组。
- */
-const QuickLinksImporter = (function () {
-    'use strict';
+        const step = (now) => {
+            const progress = Math.min(1, (now - startTime) / duration);
 
-    /**
-     * 解析 JSON 文本，提取链接列表。
-     * @param {string} text JSON 文本
-     * @returns {Array} [{name, url}] 列表，解析失败时抛出 Error
-     */
-    function parseImportJson(text) {
-        var data;
-        try {
-            data = JSON.parse(text);
-        } catch (e) {
-            throw new Error('JSON 格式错误，无法解析');
-        }
-
-        var rawLinks;
-        if (Array.isArray(data)) {
-            rawLinks = data;
-        } else if (data && Array.isArray(data.links)) {
-            rawLinks = data.links;
-        } else {
-            throw new Error('JSON 结构不正确，未找到链接列表');
-        }
-
-        var links = [];
-        rawLinks.forEach(function (item) {
-            if (item && typeof item === 'object') {
-                var name = typeof item.name === 'string' ? item.name.trim() : '';
-                var url = typeof item.url === 'string' ? item.url.trim() : '';
-                if (name && url) {
-                    links.push({ name: name, url: url });
-                }
+            if (progress >= 1) {
+                el.style.transform = '';
+                el.style.willChange = '';
+                this[rafKey] = null;
+                return;
             }
-        });
 
-        return links;
-    }
-
-    /**
-     * 将链接列表合并到现有快速访问链接（同名同址去重）。
-     * @param {Array} existing 现有链接列表
-     * @param {Array} incoming 待导入链接列表
-     * @returns {{added: Array, skipped: number}}
-     */
-    function mergeLinks(existing, incoming) {
-        var seen = {};
-        (existing || []).forEach(function (link) {
-            if (link && link.name && link.url) {
-                seen[link.name + '\n' + link.url] = true;
-            }
-        });
-
-        var added = [];
-        var skipped = 0;
-        (incoming || []).forEach(function (link) {
-            var key = link.name + '\n' + link.url;
-            if (seen[key]) {
-                skipped++;
-            } else {
-                seen[key] = true;
-                added.push(link);
-            }
-        });
-
-        return { added: added, skipped: skipped };
-    }
-
-    /**
-     * 导入 JSON 文本到快速访问链接。
-     * @param {Object} ooo OOOInterface 实例
-     * @param {string} text JSON 文本
-     * @returns {boolean} 是否导入成功
-     */
-    function importQuickLinks(ooo, text) {
-        var notify = function (msg) {
-            if (ooo && typeof ooo.showNotification === 'function') {
-                ooo.showNotification(msg);
-            }
+            const remaining = 1 - ease(progress);
+            const dx = Math.round(offsetX * remaining);
+            const dy = Math.round(offsetY * remaining);
+            el.style.transform = `translate(${dx}px, ${dy}px)`;
+            this[rafKey] = requestAnimationFrame(step);
         };
 
-        if (!ooo || !ooo.settings || !Array.isArray(ooo.settings.quickLinks)) {
-            return false;
+        this[rafKey] = requestAnimationFrame(step);
+    },
+    resetStatusTextTransforms() {
+        if (this._timeWallSettleTimer) {
+            clearTimeout(this._timeWallSettleTimer);
+            this._timeWallSettleTimer = null;
         }
-
-        var links;
-        try {
-            links = parseImportJson(text);
-        } catch (e) {
-            notify('导入失败：' + e.message);
-            return false;
+        if (this._timeWallBlurTimer) {
+            clearTimeout(this._timeWallBlurTimer);
+            this._timeWallBlurTimer = null;
         }
-
-        if (!links.length) {
-            notify('文件中没有有效的快速访问链接');
-            return false;
+        if (this._clockBlurAnimation) {
+            this._clockBlurAnimation.cancel();
+            this._clockBlurAnimation = null;
         }
-
-        var result = mergeLinks(ooo.settings.quickLinks, links);
-        if (!result.added.length) {
-            notify('导入的链接均已存在，无需重复导入');
-            return false;
+        if (this._clockWeightAnimations) {
+            this._clockWeightAnimations.forEach((animation) => animation.cancel());
+            this._clockWeightAnimations = [];
         }
-
-        result.added.forEach(function (link) {
-            ooo.settings.quickLinks.push(link);
+        ['_statusDateRaf', '_statusTimeRaf'].forEach((rafKey) => {
+            if (this[rafKey]) {
+                cancelAnimationFrame(this[rafKey]);
+                this[rafKey] = null;
+            }
         });
+        ['#status-bar .status-bar-date', '#status-bar .status-bar-time'].forEach((selector) => {
+            const el = document.querySelector(selector);
+            if (!el) return;
+            el.style.transform = '';
+            el.style.willChange = '';
+            el.style.transition = '';
+            el.style.filter = '';
+            el.style.fontWeight = '';
+        });
+        // 收尾模糊加在状态栏父级上，这里一并清掉，避免残留到下一次进入。
+        const bar = document.getElementById('status-bar');
+        if (bar) {
+            bar.style.filter = '';
+            bar.style.transition = '';
+            bar.style.willChange = '';
+        }
+    },
+    enterFeed() {
+        if (!this.settings.timeWallEnabled || !this.settings.feedEnabled) return;
+        if (this.viewStage >= VIEW_STAGE_FEED) return;
 
-        if (typeof ooo.saveSettings === 'function') {
-            ooo.saveSettings();
+        if (this.viewStage < VIEW_STAGE_TIME_WALL) {
+            this.enterTimeWall();
+        }
+        if (!this.settings.timeWallEnabled) return;
+
+        this.viewStage = VIEW_STAGE_FEED;
+        document.body.classList.add('time-wall-mode', 'feed-mode');
+        // 只缩小，不重算配色：时间墙的模糊配色继续沿用，避免进入信息流时颜色消失。
+        const statusBar = document.getElementById('status-bar');
+        if (statusBar) statusBar.classList.add('visible');
+        this.startStatusBarTimer();
+        if (typeof this.onEnterFeed === 'function') this.onEnterFeed();
+    },
+    exitFeed() {
+        if (this.viewStage < VIEW_STAGE_FEED) return;
+
+        this.viewStage = VIEW_STAGE_TIME_WALL;
+        document.body.classList.remove('feed-mode');
+        if (typeof this.onLeaveFeed === 'function') this.onLeaveFeed();
+    },
+    clearTimeWallState() {
+        const wasExtendedStage = this.viewStage >= VIEW_STAGE_TIME_WALL;
+        if (this._timeWallPhaseTimer) {
+            clearTimeout(this._timeWallPhaseTimer);
+            this._timeWallPhaseTimer = null;
+        }
+        if (this._timeWallExitTimer) {
+            clearTimeout(this._timeWallExitTimer);
+            this._timeWallExitTimer = null;
+        }
+        this.resetStatusTextTransforms();
+        this.disableClockBlur(0);
+        document.body.classList.remove(
+            'time-wall-mode', 'feed-mode', 'time-wall-returning',
+            'time-wall-collapsed', 'time-wall-leaving', 'clock-shrinking',
+            'status-bar-clock-exit', 'status-bar-hidden'
+        );
+        this.viewStage = VIEW_STAGE_HOME;
+        if (typeof this.onLeaveFeed === 'function') this.onLeaveFeed();
+        if (wasExtendedStage) {
+            this.releaseClockInStatusBar();
+        }
+    },
+    /**
+     * 背景模糊只在时钟模式期间挂上，退出淡出后彻底移除，
+     * 避免 opacity:0 的整屏 backdrop-filter 在首页/壁纸模式持续耗性能。
+     */
+    enableClockBlur() {
+        if (this._clockBlurTimer) {
+            clearTimeout(this._clockBlurTimer);
+            this._clockBlurTimer = null;
+        }
+        document.body.classList.add('clock-blur');
+    },
+    disableClockBlur(delay = 0) {
+        if (this._clockBlurTimer) {
+            clearTimeout(this._clockBlurTimer);
+            this._clockBlurTimer = null;
+        }
+        if (delay > 0) {
+            this._clockBlurTimer = setTimeout(() => {
+                this._clockBlurTimer = null;
+                if (this.viewStage >= VIEW_STAGE_TIME_WALL) return;
+                document.body.classList.remove('clock-blur');
+            }, delay);
+            return;
+        }
+        document.body.classList.remove('clock-blur');
+    },
+    /**
+     * 时间墙/信息流都用状态栏本身当钟：确保它可见、刷新文本并开始走时。
+     * 大时钟与小钟只是 .status-bar-time 的 font-size 过渡，日期始终留在上方。
+     */
+    showClockInStatusBar() {
+        const statusBar = document.getElementById('status-bar');
+        if (!statusBar) return;
+
+        // 取消可能还在等待的退出淡出，避免刚放大就被收走。
+        if (this._statusBarCollapseTimer) {
+            clearTimeout(this._statusBarCollapseTimer);
+            this._statusBarCollapseTimer = null;
+        }
+        if (this._timeWallExitTimer) {
+            clearTimeout(this._timeWallExitTimer);
+            this._timeWallExitTimer = null;
+        }
+        if (this._timeWallPhaseTimer) {
+            clearTimeout(this._timeWallPhaseTimer);
+            this._timeWallPhaseTimer = null;
+        }
+        document.body.classList.remove(
+            'time-wall-collapsed', 'time-wall-returning', 'time-wall-leaving',
+            'clock-shrinking', 'status-bar-clock-exit', 'status-bar-hidden'
+        );
+        this.resetStatusTextTransforms();
+
+        statusBar.classList.add('visible');
+        document.documentElement.style.setProperty(
+            '--status-bar-offset',
+            this.settings.statusBarEnabled ? '44px' : '10px'
+        );
+        this.updateStatusBarText();
+        this.startStatusBarTimer();
+        this.updateStatusBarTextContrast();
+    },
+    /**
+     * 离开时间墙：状态栏开关关着就把这块钟收回，开着则保留并恢复小字号取色。
+     */
+    releaseClockInStatusBar() {
+        if (this.settings.statusBarEnabled) {
+            this.updateStatusBarTextContrast();
+            return;
         }
 
-        var msg = '已导入 ' + result.added.length + ' 个快速访问链接';
-        if (result.skipped > 0) {
-            msg += '，跳过 ' + result.skipped + ' 个重复项';
+        // 状态栏关着时，也先让时间连续缩回小字号，再把整块钟淡出，
+        // 否则退出会变成直接消失。
+        if (this._statusBarCollapseTimer) {
+            clearTimeout(this._statusBarCollapseTimer);
         }
-        notify(msg);
-        return true;
+        this._statusBarCollapseTimer = setTimeout(() => {
+            this._statusBarCollapseTimer = null;
+            if (this.viewStage >= VIEW_STAGE_TIME_WALL) return;
+
+            const statusBar = document.getElementById('status-bar');
+            if (statusBar) statusBar.classList.remove('visible');
+            this.stopStatusBarTimer();
+            document.documentElement.style.setProperty('--status-bar-offset', '10px');
+        }, 700);
+    },
+    /**
+     * 应用时间墙相关开关：同步设置页 UI，并在功能被关闭时把视图收回到允许的层级。
+     */
+    applyTimeWallSettings() {
+        const toggle = document.getElementById('time-wall-toggle');
+        if (toggle) toggle.checked = !!this.settings.timeWallEnabled;
+        const feedGroup = document.getElementById('feed-toggle-group');
+        if (feedGroup) feedGroup.style.display = this.settings.timeWallEnabled ? 'block' : 'none';
+
+        if (!this.settings.timeWallEnabled && this.viewStage >= VIEW_STAGE_TIME_WALL) {
+            this.exitTimeWall();
+        } else if (!this.settings.feedEnabled && this.viewStage >= VIEW_STAGE_FEED) {
+            this.exitFeed();
+        } else if (this.viewStage >= VIEW_STAGE_TIME_WALL) {
+            // 高级视觉效果等开关变化时，重新计算时钟的模糊配色。
+            this.updateStatusBarTextContrast();
+        }
+
+        if (typeof this.syncFeedSettingsUI === 'function') this.syncFeedSettingsUI();
     }
-
-    return {
-        parseImportJson: parseImportJson,
-        mergeLinks: mergeLinks,
-        importQuickLinks: importQuickLinks
-    };
-})();
+};
 
 // ---------- main/Script/core/sortable.js ----------
 /**
@@ -12023,6 +12897,2757 @@ function attachSortableList(listContainer, options) {
         },
     };
 }
+
+// ---------- main/Script/core/md5.js ----------
+/**
+ * 纯 JS MD5：B 站 WBI 签名需要对参数字符串做 MD5，扩展里没有可用的加密库。
+ * 输入按 UTF-8 编码处理，输出小写十六进制字符串。
+ */
+
+function utf8Bytes(text) {
+    const bytes = [];
+    for (let i = 0; i < text.length; i += 1) {
+        let code = text.charCodeAt(i);
+        if (code < 0x80) {
+            bytes.push(code);
+        } else if (code < 0x800) {
+            bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+        } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+            const low = text.charCodeAt(i + 1);
+            const point = 0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00);
+            i += 1;
+            bytes.push(
+                0xf0 | (point >> 18),
+                0x80 | ((point >> 12) & 0x3f),
+                0x80 | ((point >> 6) & 0x3f),
+                0x80 | (point & 0x3f)
+            );
+        } else {
+            bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+        }
+    }
+    return bytes;
+}
+
+const MD5_SHIFT = [
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
+];
+
+const MD5_K = [];
+for (let i = 0; i < 64; i += 1) {
+    MD5_K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0;
+}
+
+function md5Hex(input) {
+    const bytes = utf8Bytes(String(input));
+    const bitLength = bytes.length * 8;
+    const buffer = bytes.slice();
+    buffer.push(0x80);
+    while (buffer.length % 64 !== 56) {
+        buffer.push(0);
+    }
+    const lengthLow = bitLength >>> 0;
+    const lengthHigh = Math.floor(bitLength / 4294967296) >>> 0;
+    for (let i = 0; i < 4; i += 1) buffer.push((lengthLow >>> (8 * i)) & 0xff);
+    for (let i = 0; i < 4; i += 1) buffer.push((lengthHigh >>> (8 * i)) & 0xff);
+
+    let a0 = 0x67452301;
+    let b0 = 0xefcdab89;
+    let c0 = 0x98badcfe;
+    let d0 = 0x10325476;
+
+    for (let offset = 0; offset < buffer.length; offset += 64) {
+        const words = new Array(16);
+        for (let i = 0; i < 16; i += 1) {
+            const base = offset + i * 4;
+            words[i] = buffer[base] |
+                (buffer[base + 1] << 8) |
+                (buffer[base + 2] << 16) |
+                (buffer[base + 3] << 24);
+        }
+
+        let a = a0;
+        let b = b0;
+        let c = c0;
+        let d = d0;
+
+        for (let i = 0; i < 64; i += 1) {
+            let f;
+            let g;
+            if (i < 16) {
+                f = (b & c) | (~b & d);
+                g = i;
+            } else if (i < 32) {
+                f = (d & b) | (~d & c);
+                g = (5 * i + 1) % 16;
+            } else if (i < 48) {
+                f = b ^ c ^ d;
+                g = (3 * i + 5) % 16;
+            } else {
+                f = c ^ (b | ~d);
+                g = (7 * i) % 16;
+            }
+            f = (f + a + MD5_K[i] + words[g]) | 0;
+            a = d;
+            d = c;
+            c = b;
+            b = (b + ((f << MD5_SHIFT[i]) | (f >>> (32 - MD5_SHIFT[i])))) | 0;
+        }
+
+        a0 = (a0 + a) | 0;
+        b0 = (b0 + b) | 0;
+        c0 = (c0 + c) | 0;
+        d0 = (d0 + d) | 0;
+    }
+
+    return [a0, b0, c0, d0]
+        .map((word) => {
+            let hex = '';
+            for (let i = 0; i < 4; i += 1) {
+                hex += ((word >>> (8 * i)) & 0xff).toString(16).padStart(2, '0');
+            }
+            return hex;
+        })
+        .join('');
+}
+
+// ---------- main/Script/core/mixins/FeedMixin.js ----------
+/**
+ * 信息流：在时间墙之上聚合热搜与资讯。
+ * 支持内置平台、设置里的自定义 RSS 引用源、账户登录与个性化排序；
+ * 每张卡片都会尝试使用接口配图或主题配图，离线时回退为渐变封面。
+ */
+
+// [bundled] import { … } from '../sortable.js'
+// [bundled] import { … } from '../md5.js'
+
+// 来源顺序即标签顺序；每个来源保留一组双色渐变，用于封面艺术与激活态。
+const FEED_SOURCE_DEFS = [
+    { id: 'bing', name: '必应', icon: 'travel_explore', accent: '#0b7ec7', accent2: '#38bdf8', accentRgb: '11, 126, 199' },
+    { id: 'google', name: 'Google', icon: 'public', accent: '#4285f4', accent2: '#34a853', accentRgb: '66, 133, 244' },
+    { id: 'baidu', name: '百度', icon: 'search', accent: '#2932e1', accent2: '#6b5cff', accentRgb: '41, 50, 225' },
+    { id: 'weibo', name: '微博', icon: 'tag', accent: '#e6162d', accent2: '#ff7a59', accentRgb: '230, 22, 45' },
+    { id: 'xhs', name: '小红书', icon: 'auto_awesome', accent: '#ff2442', accent2: '#ff9a5c', accentRgb: '255, 36, 66' },
+    { id: 'douyin', name: '抖音', icon: 'music_note', accent: '#fe2c55', accent2: '#25f4ee', accentRgb: '254, 44, 85' },
+    { id: 'bilibili', name: 'B站', icon: 'smart_display', accent: '#00a1d6', accent2: '#fb7299', accentRgb: '0, 161, 214' },
+    { id: 'toutiao', name: '今日头条', icon: 'feed', accent: '#f04142', accent2: '#ff7a45', accentRgb: '240, 65, 66' },
+    { id: 'yahoo', name: '雅虎', icon: 'newspaper', accent: '#6001d2', accent2: '#d946ef', accentRgb: '96, 1, 210' },
+    { id: 'sspai', name: '少数派', icon: 'article', accent: '#d71a1b', accent2: '#ff6b6b', accentRgb: '215, 26, 27' },
+    { id: 'twitter', name: 'X', icon: 'public', accent: '#0f1419', accent2: '#536471', accentRgb: '15, 20, 25' },
+    { id: 'youtube', name: 'YouTube', icon: 'smart_display', accent: '#ff0000', accent2: '#ff6b6b', accentRgb: '255, 0, 0' }
+];
+
+// 可登录并拉取账号内容的平台。抖音、小红书推荐接口有签名风控，
+// 扩展内拿不到账号内容，因此不提供个性化入口。
+const FEED_ACCOUNT_DEFS = [
+    { id: 'weibo', name: '微博', icon: 'tag', url: 'https://weibo.com/', cookieUrl: 'https://weibo.com/', cookieName: 'SUB' },
+    { id: 'bilibili', name: 'B站', icon: 'smart_display', url: 'https://www.bilibili.com/', cookieUrl: 'https://www.bilibili.com/', cookieName: 'SESSDATA' },
+    { id: 'youtube', name: 'YouTube', icon: 'smart_display', url: 'https://www.youtube.com/', cookieUrl: 'https://www.youtube.com/', cookieName: 'SAPISID' },
+    { id: 'twitter', name: 'X', icon: 'public', url: 'https://x.com/', cookieUrl: 'https://x.com/', cookieName: 'auth_token' }
+];
+
+const FEED_CACHE_TTL_MS = 5 * 60 * 1000;
+const FEED_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
+const FEED_REQUEST_TIMEOUT_MS = 9000;
+// X 网页端公开访客 Bearer，仅用于读取公开趋势，不涉及账号数据。
+const TWITTER_BEARER = 'AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
+const FEED_MAX_ITEMS = 30;
+const FEED_IMAGE_WIDTH = 900;
+const FEED_IMAGE_HEIGHT = 560;
+
+// B 站 WBI 签名的字符重排表：img_key + sub_key 按此顺序取字符得到 mixin_key。
+const BILI_MIXIN_KEY_TAB = [
+    46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35,
+    27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13,
+    37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4,
+    22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52
+];
+
+// YouTube InnerTube 的 Web 客户端配置；实际值会从 youtube.com 首页动态读取并缓存。
+// 这里的常量只作为读取失败时的兜底，版本过旧会被接口拒绝。
+const YOUTUBE_API_KEY = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
+const YOUTUBE_CLIENT_VERSION = '2.20261203.03.00';
+// X 首页 For You 时间线的 GraphQL 操作 ID，X 会定期轮换，失效时走公开趋势回退。
+const TWITTER_HOME_QUERY_ID = 'HJFjzBgCs16TqxewQOeLNg';
+const TWITTER_HOME_FEATURES = {
+    rweb_video_screen_enabled: false,
+    profile_label_improvements_pcf_label_in_post_enabled: true,
+    responsive_web_profile_redirect_enabled: false,
+    rweb_tipjar_consumption_enabled: false,
+    verified_phone_label_enabled: false,
+    creator_subscriptions_tweet_preview_api_enabled: true,
+    responsive_web_graphql_timeline_navigation_enabled: true,
+    responsive_web_graphql_skip_user_profile_image_extensions_enabled: false,
+    premium_content_api_read_enabled: false,
+    communities_web_enable_tweet_community_results_fetch: true,
+    c9s_tweet_anatomy_moderator_badge_enabled: true,
+    articles_preview_enabled: true,
+    responsive_web_edit_tweet_api_enabled: true,
+    graphql_is_translatable_rweb_tweet_is_translatable_enabled: true,
+    view_counts_everywhere_api_enabled: true,
+    longform_notetweets_consumption_enabled: true,
+    responsive_web_twitter_article_tweet_consumption_enabled: true,
+    tweet_awards_web_tipping_enabled: false,
+    content_disclosure_indicator_enabled: true,
+    content_disclosure_ai_generated_indicator_enabled: true,
+    freedom_of_speech_not_reach_fetch_enabled: true,
+    standardized_nudges_misinfo: true,
+    tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled: true,
+    longform_notetweets_rich_text_read_enabled: true,
+    longform_notetweets_inline_media_enabled: false,
+    responsive_web_enhance_cards_enabled: false
+};
+
+// 无配图来源的兜底图片池：按标题关键词选分类，离线时再回退到品牌站位封面。
+const FEED_IMAGE_POOL = {
+    tech: [
+        'photo-1518770660439-4636190af475',
+        'photo-1526374965328-7f61d4dc18c5',
+        'photo-1488590528505-98d2b5aba04b',
+        'photo-1519389950473-47ba0277781c',
+        'photo-1620712943543-bcc4688e7485',
+        'photo-1618005182384-a83a8bd57fbe'
+    ],
+    finance: [
+        'photo-1444653614773-995cb1ef9efa',
+        'photo-1504384308090-c894fdcc538d',
+        'photo-1563986768609-322da13575f3',
+        'photo-1611974789855-9c2a0a7236a3',
+        'photo-1526304640581-d334cdbbf45e',
+        'photo-1542744173-8e7e53415bb0'
+    ],
+    sports: [
+        'photo-1540747913346-19e32dc3e97e',
+        'photo-1461896836934-ffe607ba8211',
+        'photo-1579952363873-27f3bade9f55',
+        'photo-1522071820081-009f0129c71c'
+    ],
+    entertainment: [
+        'photo-1493225457124-a3eb161ffa5f',
+        'photo-1514525253161-7a46d19cd819',
+        'photo-1489599849927-2ee91cede3ba',
+        'photo-1478720568477-152d9b164e26',
+        'photo-1557683316-973673baf926'
+    ],
+    world: [
+        'photo-1451187580459-43490279c0fa',
+        'photo-1462331940025-496dfbfc7564',
+        'photo-1495020689067-958852a7765e',
+        'photo-1504711434969-e33886168f5c',
+        'photo-1521295121783-8a321d551ad2'
+    ],
+    life: [
+        'photo-1441974231531-c6227db76b6e',
+        'photo-1518837695005-2083093ee35b',
+        'photo-1497366216548-37526070297c',
+        'photo-1542744173-8e7e53415bb0'
+    ]
+};
+// 列表到顶后继续上滑的“拉伸”阈值：先拉出回弹，再返回时间墙。
+const FEED_PULL_THRESHOLD = 160;
+const FEED_PULL_MAX = 220;
+const FEED_WHEEL_IDLE_MS = 140;
+const FEED_EXIT_GRACE_MS = 800;
+
+const FeedMixin = {
+    /**
+     * 绑定信息流的标签、设置面板、账户状态与滚动事件。只在启动时调用一次。
+     */
+    initFeed() {
+        this.feedSources = this.getFeedSources();
+        this.feedActiveId = this.feedSources.length ? this.feedSources[0].id : '';
+        this.feedOpen = false;
+        this._feedCache = {};
+        this._feedRefreshTimer = null;
+        this._feedWheelHandler = null;
+        this._feedAccountState = {};
+        this._feedSettingsBound = false;
+        // 清掉已不支持账号内容的平台遗留的个性化开关。
+        const supportedAccounts = new Set(FEED_ACCOUNT_DEFS.map((account) => account.id));
+        const personalized = this.settings.feedPersonalizedSources || {};
+        const pruned = {};
+        Object.keys(personalized).forEach((id) => {
+            if (supportedAccounts.has(id) && personalized[id] === true) pruned[id] = true;
+        });
+        this.settings.feedPersonalizedSources = pruned;
+        // 到顶拉伸与手势状态：连续手势需要拉够阈值，断开后再次滑动直接返回。
+        this._feedPull = 0;
+        this._feedPullArmed = false;
+        this._feedWheelEndTimer = null;
+        this._feedTouchStartY = 0;
+        this._feedTouchActive = false;
+
+        const view = document.getElementById('feed-view');
+        if (!view) return;
+
+        this.renderFeedTabs();
+        this.bindFeedEvents(view);
+        this.initFeedSettingsUI();
+    },
+    /**
+     * 根据设置生成实际展示的来源：内置平台可开关，自定义 RSS 追加在末尾。
+     */
+    getFeedSources() {
+        const settings = this.settings || {};
+        const enabled = settings.feedEnabledSources || {};
+        const order = Array.isArray(settings.feedSourceOrder) ? settings.feedSourceOrder : [];
+        const rank = new Map(order.map((id, index) => [id, index]));
+        const builtins = FEED_SOURCE_DEFS
+            .filter((source) => enabled[source.id] !== false)
+            .sort((a, b) => {
+                const ra = rank.has(a.id) ? rank.get(a.id) : Number.MAX_SAFE_INTEGER;
+                const rb = rank.has(b.id) ? rank.get(b.id) : Number.MAX_SAFE_INTEGER;
+                return ra - rb;
+            });
+        const custom = (settings.feedCustomSources || []).map((item, index) => ({
+            id: 'custom:' + (item.id || index),
+            name: item.name || this.feedUrlHost(item.url) || '自定义引用',
+            icon: 'rss_feed',
+            accent: '#00ae90',
+            accent2: '#6ee7b7',
+            accentRgb: '0, 174, 144',
+            custom: true,
+            url: item.url
+        }));
+        return builtins.concat(custom);
+    },
+    feedUrlHost(url) {
+        try {
+            return new URL(url).hostname.replace(/^www\./, '');
+        } catch (err) {
+            return '';
+        }
+    },
+    /**
+     * 设置里增删来源后重建标签；当前来源被移除时自动切到第一个。
+     */
+    refreshFeedSources() {
+        const previous = this.feedActiveId;
+        this.feedSources = this.getFeedSources();
+        if (!this.feedSources.length) {
+            this.feedActiveId = '';
+            this.renderFeedTabs();
+            this.renderFeedList();
+            return;
+        }
+        if (!this.feedSources.some((source) => source.id === previous)) {
+            this.feedActiveId = this.feedSources[0].id;
+        }
+        this.renderFeedTabs();
+        if (document.body.classList.contains('feed-mode')) {
+            this.loadFeedSource(this.feedActiveId, true);
+        }
+    },
+    /**
+     * 绑定信息流交互。滚轮在列表顶部继续向上时交回全局手势，用于退回时间墙。
+     * @param {HTMLElement} view 信息流根节点
+     */
+    bindFeedEvents(view) {
+        const tabs = document.getElementById('feed-tabs');
+        if (tabs) {
+            tabs.addEventListener('click', (e) => {
+                const tab = e.target.closest('[data-feed-source]');
+                if (!tab) return;
+                this.selectFeedSource(tab.dataset.feedSource);
+            });
+        }
+
+        const list = document.getElementById('feed-list');
+        if (list) {
+            list.addEventListener('click', (e) => {
+                const retry = e.target.closest('[data-feed-retry]');
+                if (retry) {
+                    e.preventDefault();
+                    this.loadFeedSource(this.feedActiveId, true);
+                    return;
+                }
+                const card = e.target.closest('.feed-card');
+                if (card && card.dataset.title) {
+                    this.recordFeedInterest(card.dataset.sourceId, card.dataset.title);
+                }
+            });
+
+            // 配图失败时先换一张图库兜底图，再失败就隐藏并露出品牌站位封面。
+            list.addEventListener('error', (e) => {
+                const img = e.target;
+                if (!img || img.tagName !== 'IMG' || !img.classList.contains('feed-card-img')) return;
+                if (!img.dataset.fallback) {
+                    img.dataset.fallback = '1';
+                    img.src = 'https://picsum.photos/seed/' +
+                        encodeURIComponent(img.dataset.seed || 'feed') + '/900/560';
+                    return;
+                }
+                img.classList.add('feed-card-img--failed');
+                const cover = img.closest('.feed-card-cover');
+                if (cover) cover.classList.remove('feed-card-cover--loading');
+            }, true);
+
+            // 图片真正加载完成后才撤销加载态，避免加载期间提前露出站位封面。
+            list.addEventListener('load', (e) => {
+                const img = e.target;
+                if (!img || img.tagName !== 'IMG' || !img.classList.contains('feed-card-img')) return;
+                const cover = img.closest('.feed-card-cover');
+                if (cover) cover.classList.remove('feed-card-cover--loading');
+            }, true);
+        }
+
+        const refresh = document.getElementById('feed-refresh');
+        if (refresh) {
+            refresh.addEventListener('click', () => this.loadFeedSource(this.feedActiveId, true));
+        }
+
+        const close = document.getElementById('feed-close');
+        if (close) {
+            close.addEventListener('click', () => this.retreatViewStage());
+        }
+
+        if (this._feedWheelHandler) {
+            view.removeEventListener('wheel', this._feedWheelHandler);
+        }
+        this._feedWheelHandler = (e) => {
+            if (!document.body.classList.contains('feed-mode')) return;
+            if (e.ctrlKey) return;
+
+            // 信息流打开时所有滚轮都由这里处理，避免列表滚动触发全局视图切换。
+            e.stopPropagation();
+
+            const scroller = document.getElementById('feed-scroll');
+            const atTop = !scroller || scroller.scrollTop <= 0;
+            const deltaY = e.deltaY || 0;
+            this.scheduleFeedWheelEnd();
+
+            if (!atTop) {
+                // 列表还能滚动：正常滚，不拦截，并解除“已到顶”状态。
+                this.resetFeedPull(false);
+                this._feedPullArmed = false;
+                return;
+            }
+
+            if (deltaY >= 0) {
+                // 在顶部继续向下：恢复回弹，把滚动权交回列表。
+                this.resetFeedPull(false);
+                return;
+            }
+
+            // 顶部继续向上：先拉伸；已经是“断开后再滑”的手势则直接返回。
+            if (this._feedPullArmed) {
+                this.triggerFeedExit();
+                return;
+            }
+            // 与全局手势一致地换算行/页模式，触摸板的细小 delta 不再被放大。
+            let pullStep = Math.abs(deltaY);
+            if (e.deltaMode === 1) pullStep *= 16;
+            else if (e.deltaMode === 2) pullStep *= window.innerHeight || 800;
+            // 第一下只展示拉伸，避免“一格滚轮直接退出”，保证拉伸一定可见。
+            const wasPulling = this._feedPull > 0;
+            this.applyFeedPull(this._feedPull + pullStep);
+            if (wasPulling && this._feedPull >= FEED_PULL_THRESHOLD) this.triggerFeedExit();
+        };
+        view.addEventListener('wheel', this._feedWheelHandler, { passive: true });
+
+        // 触摸：在顶部继续下拉时同样先拉伸，松手未过阈值则下次直接返回。
+        view.addEventListener('touchstart', (e) => {
+            if (!document.body.classList.contains('feed-mode')) return;
+            if (e.touches.length !== 1) {
+                this._feedTouchActive = false;
+                return;
+            }
+            this._feedTouchStartY = e.touches[0].pageY;
+            this._feedTouchActive = true;
+        }, { passive: true });
+
+        view.addEventListener('touchmove', (e) => {
+            if (!this._feedTouchActive || !document.body.classList.contains('feed-mode')) return;
+            const scroller = document.getElementById('feed-scroll');
+            const atTop = !scroller || scroller.scrollTop <= 0;
+            const dy = e.touches[0].pageY - this._feedTouchStartY;
+
+            if (!atTop) {
+                this.resetFeedPull(false);
+                this._feedPullArmed = false;
+                return;
+            }
+            if (dy <= 0) {
+                // 手指向上：正常向下滚动列表，不进入返回手势。
+                this.resetFeedPull(false);
+                return;
+            }
+            if (this._feedPullArmed) {
+                e.preventDefault();
+                this.triggerFeedExit();
+                return;
+            }
+            if (dy > 6) e.preventDefault();
+            const wasPulling = this._feedPull > 0;
+            this.applyFeedPull(dy);
+            if (wasPulling && this._feedPull >= FEED_PULL_THRESHOLD) this.triggerFeedExit();
+        }, { passive: false });
+
+        const endTouch = () => {
+            if (!this._feedTouchActive) return;
+            this._feedTouchActive = false;
+            // 只有真正拉出过回弹又中途松手，才把下一次滑动视为“直接返回”。
+            this._feedPullArmed = this.isFeedAtTop() && this._feedPull > 0;
+            this.resetFeedPull(true);
+        };
+        view.addEventListener('touchend', endTouch, { passive: true });
+        view.addEventListener('touchcancel', endTouch, { passive: true });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            if (!document.body.classList.contains('feed-mode')) return;
+            this.retreatViewStage();
+        });
+    },
+    /**
+     * 到顶判断：列表内容不足或已滚到顶部都返回 true。
+     */
+    isFeedAtTop() {
+        const scroller = document.getElementById('feed-scroll');
+        return !scroller || scroller.scrollTop <= 0;
+    },
+    /**
+     * 滚轮是连续事件，停止 140ms 视为一次手势结束。
+     * 如果松手时停在顶部且已经拉出过回弹，下一次上滑就直接返回。
+     */
+    scheduleFeedWheelEnd() {
+        clearTimeout(this._feedWheelEndTimer);
+        this._feedWheelEndTimer = setTimeout(() => {
+            this._feedPullArmed = this.isFeedAtTop() && this._feedPull > 0;
+            this.resetFeedPull(true);
+        }, FEED_WHEEL_IDLE_MS);
+    },
+    /**
+     * 应用顶部拉伸：面板轻微上移并缩放，提示文字随进度增强。
+     * @param {number} distance 累计拉伸距离（px 或滚轮累计量）
+     */
+    applyFeedPull(distance) {
+        this._feedPull = Math.min(Math.max(distance, 0), FEED_PULL_MAX);
+        const view = document.getElementById('feed-view');
+        if (view) view.classList.add('feed-pulling');
+        this.setFeedPullVars(this._feedPull);
+
+        const label = document.getElementById('feed-pull-hint-label');
+        if (label) {
+            label.textContent = this._feedPull >= FEED_PULL_THRESHOLD ? '松开返回' : '继续滑动返回';
+        }
+    },
+    setFeedPullVars(distance) {
+        const view = document.getElementById('feed-view');
+        if (!view) return;
+        const value = Math.min(Math.max(distance, 0), FEED_PULL_MAX);
+        // 只拉伸列表内容，面板与顶部时钟保持不动，避免返回时时钟视觉错位。
+        view.style.setProperty('--feed-pull-y', (value * 0.3).toFixed(1) + 'px');
+        view.style.setProperty('--feed-pull-opacity', Math.min(value / FEED_PULL_THRESHOLD, 1).toFixed(3));
+    },
+    /**
+     * 松开回弹。animate 为 false 时立即归零（用于切换来源或进入信息流）。
+     */
+    resetFeedPull(animate) {
+        this._feedPull = 0;
+        const view = document.getElementById('feed-view');
+        if (!view) return;
+
+        if (animate) {
+            view.classList.remove('feed-pulling');
+            view.classList.add('feed-pull-release');
+            this.setFeedPullVars(0);
+            clearTimeout(this._feedPullReleaseTimer);
+            this._feedPullReleaseTimer = setTimeout(() => {
+                view.classList.remove('feed-pull-release');
+            }, 320);
+        } else {
+            // 先在“无过渡”状态下归零，再移除拉伸类，避免回弹闪烁。
+            this.setFeedPullVars(0);
+            view.classList.remove('feed-pulling', 'feed-pull-release');
+        }
+    },
+    triggerFeedExit() {
+        // 防止同一次手势的连续事件重复触发退出。
+        if (!document.body.classList.contains('feed-mode')) return;
+        clearTimeout(this._feedWheelEndTimer);
+        this._feedPull = 0;
+        this._feedPullArmed = false;
+        this._feedTouchActive = false;
+        const view = document.getElementById('feed-view');
+        if (view) view.classList.remove('feed-pulling', 'feed-pull-release');
+
+        // 手动返回也要占用一次手势并加锁：否则同一次滚轮惯性会在退出信息流后
+        // 继续触发全局手势，把时间墙也退掉，表现为返回后时钟错位。
+        const now = window.performance && performance.now ? performance.now() : Date.now();
+        this._stageLockUntil = now + FEED_EXIT_GRACE_MS;
+        this._scrollGesture = { dir: -1, dist: 0, last: now, consumed: true };
+
+        this.retreatViewStage();
+    },
+    renderFeedTabs() {
+        const tabs = document.getElementById('feed-tabs');
+        if (!tabs) return;
+
+        tabs.textContent = '';
+        this.feedSources.forEach((source) => {
+            const tab = document.createElement('button');
+            tab.type = 'button';
+            tab.className = 'feed-tab';
+            tab.dataset.feedSource = source.id;
+            tab.setAttribute('role', 'tab');
+            tab.style.setProperty('--feed-accent', source.accent);
+            tab.style.setProperty('--feed-accent-2', source.accent2);
+            tab.style.setProperty('--feed-accent-rgb', source.accentRgb);
+
+            const icon = document.createElement('span');
+            icon.className = 'material-icons';
+            icon.textContent = source.icon;
+
+            const text = document.createElement('span');
+            text.textContent = source.name;
+
+            tab.appendChild(icon);
+            tab.appendChild(text);
+            tabs.appendChild(tab);
+        });
+        this.syncFeedTabState();
+    },
+    syncFeedTabState() {
+        const tabs = document.getElementById('feed-tabs');
+        if (tabs) {
+            const buttons = tabs.querySelectorAll('[data-feed-source]');
+            buttons.forEach((button) => {
+                const active = button.dataset.feedSource === this.feedActiveId;
+                button.classList.toggle('active', active);
+                button.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
+        }
+
+        // 列表封面使用当前来源的双色渐变。
+        const list = document.getElementById('feed-list');
+        const source = this.getActiveFeedSource();
+        if (list && source) {
+            list.style.setProperty('--feed-accent', source.accent);
+            list.style.setProperty('--feed-accent-2', source.accent2);
+            list.style.setProperty('--feed-accent-rgb', source.accentRgb);
+        }
+        this.updateFeedSubtitle();
+    },
+    getActiveFeedSource() {
+        return this.feedSources.find((source) => source.id === this.feedActiveId);
+    },
+    selectFeedSource(id) {
+        if (!id || id === this.feedActiveId) return;
+        this.feedActiveId = id;
+        this._feedPullArmed = false;
+        clearTimeout(this._feedWheelEndTimer);
+        this.resetFeedPull(false);
+        this.syncFeedTabState();
+
+        // 刷新按钮的旋转只跟随当前标签，避免旧来源的请求结束后才停。
+        const refresh = document.getElementById('feed-refresh');
+        if (refresh) refresh.classList.remove('loading');
+
+        const cache = this._feedCache[id];
+        if (cache && cache.status === 'loading' && refresh) {
+            refresh.classList.add('loading');
+        }
+        if (cache && cache.items && Date.now() - cache.ts < FEED_CACHE_TTL_MS) {
+            this.renderFeedList();
+            this.updateFeedUpdatedLabel(cache.ts);
+            return;
+        }
+        this.loadFeedSource(id, false);
+    },
+    /**
+     * 进入信息流时调用：优先展示五分钟内的缓存，过期则重新拉取。
+     */
+    onEnterFeed() {
+        if (!this.settings.feedEnabled) return;
+        if (!this.feedSources) this.initFeed();
+        this.feedOpen = true;
+        // 每次进入都从“需要先拉伸”的状态开始。
+        this._feedPullArmed = false;
+        clearTimeout(this._feedWheelEndTimer);
+        this.resetFeedPull(false);
+        this.updateFeedSubtitle();
+
+        if (!this.feedSources.length) {
+            this.renderFeedTabs();
+            this.renderFeedList();
+            this.startFeedRefreshTimer();
+            return;
+        }
+
+        const cache = this._feedCache[this.feedActiveId];
+        if (cache && cache.items && Date.now() - cache.ts < FEED_CACHE_TTL_MS) {
+            this.renderFeedList();
+            this.updateFeedUpdatedLabel(cache.ts);
+            this.loadFeedSource(this.feedActiveId, true);
+        } else {
+            this.loadFeedSource(this.feedActiveId, false);
+        }
+        this.startFeedRefreshTimer();
+    },
+    onLeaveFeed() {
+        this.feedOpen = false;
+        this.stopFeedRefreshTimer();
+        clearTimeout(this._feedWheelEndTimer);
+        this._feedPullArmed = false;
+        this._feedTouchActive = false;
+        this.resetFeedPull(false);
+        // 清掉可能在进入信息流时残留的时钟位移动画，保证返回后日期/时间回到布局位置。
+        if (typeof this.resetStatusTextTransforms === 'function') this.resetStatusTextTransforms();
+        const refresh = document.getElementById('feed-refresh');
+        if (refresh) refresh.classList.remove('loading');
+    },
+    startFeedRefreshTimer() {
+        this.stopFeedRefreshTimer();
+        this._feedRefreshTimer = setInterval(() => {
+            if (!document.body.classList.contains('feed-mode')) return;
+            if (document.hidden) return;
+            this.loadFeedSource(this.feedActiveId, true);
+        }, FEED_REFRESH_INTERVAL_MS);
+    },
+    stopFeedRefreshTimer() {
+        if (!this._feedRefreshTimer) return;
+        clearInterval(this._feedRefreshTimer);
+        this._feedRefreshTimer = null;
+    },
+    /**
+     * 拉取指定来源，并只在它仍是当前标签时渲染，避免快速切换时旧请求覆盖新结果。
+     * 结果统一补图并按个性化重新排序后再写入缓存。
+     */
+    async loadFeedSource(id, force) {
+        if (!this.feedSources) this.initFeed();
+        if (!id) return;
+
+        const cached = this._feedCache[id];
+        const fresh = cached && cached.items && Date.now() - cached.ts < FEED_CACHE_TTL_MS;
+        if (!force && fresh) {
+            if (id === this.feedActiveId) {
+                this.renderFeedList();
+                this.updateFeedUpdatedLabel(cached.ts);
+            }
+            return;
+        }
+
+        const state = {
+            status: 'loading',
+            items: cached && cached.items ? cached.items : [],
+            ts: cached ? cached.ts : 0,
+            error: ''
+        };
+        this._feedCache[id] = state;
+
+        const refresh = document.getElementById('feed-refresh');
+        if (id === this.feedActiveId) {
+            if (refresh) refresh.classList.add('loading');
+            this.renderFeedList();
+        }
+
+        try {
+            const items = await this.fetchFeedSource(id);
+            const current = this._feedCache[id] === state;
+            if (!current) return;
+
+            if (!items.length) throw new Error('没有可展示的内容');
+            const withImages = this.attachFeedImages(items, id);
+            state.status = 'ready';
+            state.items = this.personalizeFeedItems(withImages, id).slice(0, FEED_MAX_ITEMS);
+            state.ts = Date.now();
+            state.error = '';
+        } catch (err) {
+            const current = this._feedCache[id] === state;
+            if (!current) return;
+            state.status = 'error';
+            state.error = err && err.message ? err.message : '请求失败';
+        }
+
+        if (id === this.feedActiveId) {
+            if (refresh) refresh.classList.remove('loading');
+            this.renderFeedList();
+            if (state.status === 'ready') this.updateFeedUpdatedLabel(state.ts);
+        }
+    },
+    fetchFeedSource(id) {
+        if (id.indexOf('custom:') === 0) {
+            const source = this.feedSources.find((item) => item.id === id);
+            if (!source) throw new Error('引用源不存在');
+            return this.fetchCustomFeed(source);
+        }
+        switch (id) {
+            case 'bing':
+                return this.fetchBingFeed();
+            case 'google':
+                return this.fetchGoogleFeed();
+            case 'baidu':
+                return this.fetchBaiduFeed();
+            case 'weibo':
+                return this.fetchWeiboFeed();
+            case 'xhs':
+                return this.fetchXhsFeed();
+            case 'douyin':
+                return this.fetchDouyinFeed();
+            case 'bilibili':
+                return this.fetchBilibiliFeed();
+            case 'toutiao':
+                return this.fetchToutiaoFeed();
+            case 'yahoo':
+                return this.fetchYahooFeed();
+            case 'sspai':
+                return this.fetchSspaiFeed();
+            case 'twitter':
+                return this.fetchTwitterFeed();
+            case 'youtube':
+                return this.fetchYoutubeFeed();
+            default:
+                throw new Error('未知的信息流来源');
+        }
+    },
+    async fetchFeedJSON(url, options) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), FEED_REQUEST_TIMEOUT_MS);
+        try {
+            const response = await fetch(url, Object.assign({ signal: controller.signal }, options || {}));
+            if (!response.ok) throw new Error('接口响应异常 (HTTP ' + response.status + ')');
+            return await response.json();
+        } catch (err) {
+            if (err && err.name === 'AbortError') throw new Error('请求超时');
+            throw err;
+        } finally {
+            clearTimeout(timer);
+        }
+    },
+    async fetchFeedText(url, options) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), FEED_REQUEST_TIMEOUT_MS);
+        try {
+            const response = await fetch(url, Object.assign({ signal: controller.signal }, options || {}));
+            if (!response.ok) throw new Error('接口响应异常 (HTTP ' + response.status + ')');
+            return await response.text();
+        } catch (err) {
+            if (err && err.name === 'AbortError') throw new Error('请求超时');
+            throw err;
+        } finally {
+            clearTimeout(timer);
+        }
+    },
+    async fetchBingFeed(query) {
+        const keyword = query || '热点新闻';
+        // 必应资讯默认按相关度排序，会混入很久以前的文章；按发布时间排序才是最新资讯。
+        const url = 'https://www.bing.com/news/search?q=' + encodeURIComponent(keyword) +
+            '&format=RSS&qft=' + encodeURIComponent('sortbydate="1"');
+        const text = await this.fetchFeedText(url);
+        const items = this.parseFeedXml(text, '必应资讯', url);
+        if (!items.length) throw new Error('必应资讯暂无内容');
+        return items;
+    },
+    async fetchGoogleFeed() {
+        const url = 'https://news.google.com/rss?hl=zh-CN&gl=CN&ceid=CN:zh-Hans';
+        const text = await this.fetchFeedText(url);
+        const items = this.parseFeedXml(text, 'Google 新闻', url, { omitDesc: true });
+        if (!items.length) throw new Error('Google 新闻暂无内容');
+        return items;
+    },
+    async fetchYahooFeed() {
+        const url = 'https://news.yahoo.com/rss/';
+        const text = await this.fetchFeedText(url);
+        const items = this.parseFeedXml(text, 'Yahoo 新闻', url);
+        if (!items.length) throw new Error('Yahoo 新闻暂无内容');
+        return items;
+    },
+    async fetchSspaiFeed() {
+        const url = 'https://sspai.com/feed';
+        const text = await this.fetchFeedText(url);
+        const items = this.parseFeedXml(text, '少数派', url);
+        if (!items.length) throw new Error('少数派暂无内容');
+        return items;
+    },
+    /**
+     * X（推特）：开启个性化后读取账号 For You 时间线，失败回退公开趋势。
+     */
+    async fetchTwitterFeed() {
+        if (this.isFeedPersonalizedSource('twitter')) {
+            let accountItems = [];
+            let reason = '';
+            try {
+                accountItems = await this.fetchTwitterAccountFeed();
+            } catch (err) {
+                // 未登录、Cookie 失效或风控时回退公开趋势。
+                reason = err && err.message;
+            }
+            if (accountItems.length) return accountItems;
+            this.notifyFeedAccountFallback('twitter', 'X', reason);
+        }
+        try {
+            return await this.requestTwitterTrends();
+        } catch (err) {
+            // 访客令牌过期时刷新一次再试。
+            this._twitterGuest = null;
+            return await this.requestTwitterTrends();
+        }
+    },
+    async requestTwitterTrends() {
+        this._twitterGuest = this._twitterGuest || {};
+        const now = Date.now();
+        if (!this._twitterGuest.token || now - this._twitterGuest.ts > 10 * 60 * 1000) {
+            const auth = await this.fetchFeedJSON('https://api.x.com/1.1/guest/activate.json', {
+                method: 'POST',
+                headers: { 'Authorization': 'Bearer ' + TWITTER_BEARER }
+            });
+            const token = auth && auth.guest_token;
+            if (!token) throw new Error('X 访客令牌获取失败');
+            this._twitterGuest = { token: token, ts: now };
+        }
+        const token = this._twitterGuest.token;
+        const json = await this.fetchFeedJSON('https://api.x.com/1.1/trends/place.json?id=1', {
+            headers: {
+                'Authorization': 'Bearer ' + TWITTER_BEARER,
+                'x-guest-token': token,
+                'x-csrf-token': token,
+                'Accept': 'application/json'
+            }
+        });
+        const trends = (Array.isArray(json) && json[0] && json[0].trends) || [];
+        const items = trends
+            .filter((entry) => entry && entry.name)
+            .slice(0, FEED_MAX_ITEMS)
+            .map((entry) => ({
+                title: entry.name,
+                desc: '',
+                url: 'https://x.com/search?q=' + encodeURIComponent(entry.query || entry.name),
+                hot: this.formatFeedCount(entry.tweet_volume),
+                meta: 'X 趋势',
+                time: ''
+            }));
+        if (!items.length) throw new Error('X 趋势暂无内容');
+        return items;
+    },
+    /**
+     * 带登录 Cookie 读取 X 账号首页 For You 时间线；失败由调用方回退公开趋势。
+     */
+    async fetchTwitterAccountFeed() {
+        const csrf = await this.readFeedCookieValue('https://x.com/', 'ct0');
+        const authToken = await this.readFeedCookieValue('https://x.com/', 'auth_token');
+        if (!csrf || !authToken) throw new Error('未登录 X');
+        await this.ensureFeedRequestHeaders();
+
+        const variables = JSON.stringify({
+            count: 20,
+            includePromotedContent: false,
+            latestControlAvailable: true,
+            requestContext: 'launch',
+            withCommunity: true
+        });
+        const features = JSON.stringify(TWITTER_HOME_FEATURES);
+        const url = 'https://x.com/i/api/graphql/' + TWITTER_HOME_QUERY_ID + '/HomeTimeline' +
+            '?variables=' + encodeURIComponent(variables) +
+            '&features=' + encodeURIComponent(features);
+        const json = await this.fetchFeedJSON(url, {
+            credentials: 'include',
+            headers: {
+                'Authorization': 'Bearer ' + TWITTER_BEARER,
+                'x-csrf-token': csrf,
+                'x-twitter-auth-type': 'OAuth2Session',
+                'x-twitter-active-user': 'yes',
+                'x-twitter-client-language': 'zh-cn',
+                'Accept': 'application/json'
+            }
+        });
+        return this.normalizeTwitterHomeItems(json);
+    },
+    normalizeTwitterHomeItems(json) {
+        const instructions = (json && json.data && json.data.home &&
+            json.data.home.home_timeline_urt && json.data.home.home_timeline_urt.instructions) || [];
+        const items = [];
+        const seen = new Set();
+
+        const pushTweet = (content) => {
+            if (!content || content.promotedMetadata) return;
+            const result = content.tweet_results && content.tweet_results.result;
+            if (!result) return;
+            const tweet = result.tweet || result;
+            const legacy = tweet.legacy || {};
+            const id = tweet.rest_id;
+            if (!id || seen.has(id)) return;
+            const user = (tweet.core && tweet.core.user_results && tweet.core.user_results.result) ||
+                (result.core && result.core.user_results && result.core.user_results.result) || {};
+            const userLegacy = user.legacy || user.core || {};
+            const screenName = userLegacy.screen_name || '';
+            const noteText = (tweet.note_tweet && tweet.note_tweet.note_tweet_results &&
+                tweet.note_tweet.note_tweet_results.result &&
+                tweet.note_tweet.note_tweet_results.result.text) || '';
+            const text = this.stripFeedTags(noteText || legacy.full_text || '')
+                .replace(/\s+/g, ' ').trim();
+            if (!text) return;
+            seen.add(id);
+            items.push({
+                title: this.trimFeedText(text, 90),
+                desc: screenName ? '@' + screenName : '',
+                url: 'https://x.com/' + (screenName || '_') + '/status/' + id,
+                hot: this.formatFeedCount(legacy.favorite_count),
+                meta: 'X 推荐',
+                time: '',
+                image: ''
+            });
+        };
+
+        instructions.forEach((instruction) => {
+            (instruction.entries || []).forEach((entry) => {
+                const content = entry.content;
+                if (!content) return;
+                if (Array.isArray(content.items)) {
+                    content.items.forEach((item) => pushTweet(item.item && item.item.itemContent));
+                } else {
+                    pushTweet(content.itemContent);
+                }
+            });
+        });
+        return items;
+    },
+    /**
+     * YouTube：开启个性化后读取账号首页推荐流，失败回退公开热门。
+     */
+    async fetchYoutubeFeed() {
+        if (this.isFeedPersonalizedSource('youtube')) {
+            let accountItems = [];
+            let reason = '';
+            try {
+                accountItems = await this.fetchYoutubeAccountFeed();
+            } catch (err) {
+                // 未登录或接口风控时回退到公开热门。
+                reason = err && err.message;
+            }
+            if (accountItems.length) return accountItems;
+            this.notifyFeedAccountFallback('youtube', 'YouTube', reason);
+        }
+        const attempts = [
+            {
+                url: 'https://api.piped.private.coffee/trending?region=US',
+                parse: (json) => this.normalizePipedTrending(json)
+            },
+            {
+                url: 'https://yt.chocolatemoo53.com/api/v1/trending?region=US',
+                parse: (json) => this.normalizeInvidiousTrending(json)
+            }
+        ];
+        for (const attempt of attempts) {
+            try {
+                const json = await this.fetchFeedJSON(attempt.url);
+                const items = attempt.parse(json);
+                if (items.length) return items;
+            } catch (err) {
+                // 单个镜像不可用时继续尝试下一个。
+            }
+        }
+        throw new Error('YouTube 热门暂不可用');
+    },
+    normalizePipedTrending(list) {
+        if (!Array.isArray(list)) return [];
+        return list
+            .map((entry) => {
+                if (!entry || !entry.title) return null;
+                const match = String(entry.url || '').match(/[?&]v=([\w-]+)/);
+                const id = entry.videoId || (match && match[1]);
+                if (!id) return null;
+                return {
+                    title: entry.title,
+                    desc: entry.uploaderName || '',
+                    url: 'https://www.youtube.com/watch?v=' + id,
+                    hot: this.formatFeedCount(entry.views),
+                    meta: 'YouTube 热门',
+                    time: '',
+                    image: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg'
+                };
+            })
+            .filter(Boolean);
+    },
+    normalizeInvidiousTrending(list) {
+        if (!Array.isArray(list)) return [];
+        return list
+            .map((entry) => {
+                if (!entry || !entry.title || !entry.videoId) return null;
+                return {
+                    title: entry.title,
+                    desc: entry.author || '',
+                    url: 'https://www.youtube.com/watch?v=' + entry.videoId,
+                    hot: this.formatFeedCount(entry.viewCount),
+                    meta: 'YouTube 热门',
+                    time: '',
+                    image: 'https://i.ytimg.com/vi/' + entry.videoId + '/hqdefault.jpg'
+                };
+            })
+            .filter(Boolean);
+    },
+    /**
+     * 带登录 Cookie 读取 YouTube 账号首页推荐流。
+     * InnerTube 需要 SAPISIDHASH：用 SAPISID Cookie 与时间戳做 SHA-1 证明账号身份。
+     */
+    async fetchYoutubeAccountFeed() {
+        const sapisid = await this.readFeedCookieValue('https://www.youtube.com/', 'SAPISID');
+        if (!sapisid) throw new Error('未登录 YouTube');
+        await this.ensureFeedRequestHeaders();
+        const config = await this.getYoutubeWebConfig();
+        const visitor = config.visitor || '';
+        const timestamp = Math.floor(Date.now() / 1000);
+        const hash = await this.sha1Hex(timestamp + ' ' + sapisid + ' https://www.youtube.com');
+        const headers = {
+            'Content-Type': 'application/json',
+            'Authorization': 'SAPISIDHASH ' + timestamp + '_' + hash,
+            'X-Goog-AuthUser': '0',
+            'X-Origin': 'https://www.youtube.com',
+            'Accept': 'application/json'
+        };
+        if (visitor) headers['X-Goog-Visitor-Id'] = visitor;
+
+        const body = {
+            context: {
+                client: {
+                    clientName: 'WEB',
+                    clientVersion: config.clientVersion,
+                    hl: 'zh-CN',
+                    gl: 'CN',
+                    visitorData: visitor
+                }
+            },
+            browseId: 'FEwhat_to_watch'
+        };
+        const url = 'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false&key=' +
+            encodeURIComponent(config.apiKey);
+        const json = await this.fetchFeedJSON(url, {
+            method: 'POST',
+            credentials: 'include',
+            headers: headers,
+            body: JSON.stringify(body)
+        });
+        return this.normalizeYoutubeBrowseItems(json);
+    },
+    /**
+     * 从 youtube.com 首页读取当前 InnerTube 的 API Key、客户端版本与访客标识。
+     * 这些值随 YouTube 前端更新变化，写死会导致 browse 接口直接拒绝。
+     */
+    async getYoutubeWebConfig() {
+        const now = Date.now();
+        if (this._youtubeConfig && now - this._youtubeConfig.ts < 6 * 60 * 60 * 1000) {
+            return this._youtubeConfig;
+        }
+        const config = {
+            apiKey: YOUTUBE_API_KEY,
+            clientVersion: YOUTUBE_CLIENT_VERSION,
+            visitor: await this.readFeedCookieValue('https://www.youtube.com/', 'VISITOR_INFO1_LIVE'),
+            ts: now
+        };
+        try {
+            const html = await this.fetchFeedText('https://www.youtube.com/', { credentials: 'include' });
+            const apiKey = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
+            const clientVersion = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
+            const visitor = html.match(/"VISITOR_DATA":"([^"]+)"/);
+            if (apiKey) config.apiKey = apiKey[1];
+            if (clientVersion) config.clientVersion = clientVersion[1];
+            if (visitor) config.visitor = visitor[1];
+        } catch (err) {
+            // 读取失败时用兜底配置继续请求，由接口结果决定是否可用。
+        }
+        this._youtubeConfig = config;
+        return config;
+    },
+    normalizeYoutubeBrowseItems(json) {
+        const items = [];
+        const seen = new Set();
+        const readText = (node) => {
+            if (!node) return '';
+            if (Array.isArray(node.runs)) {
+                return node.runs.map((run) => run.text || '').join('');
+            }
+            return node.simpleText || '';
+        };
+
+        const walk = (node) => {
+            if (!node || typeof node !== 'object') return;
+            if (Array.isArray(node)) {
+                node.forEach(walk);
+                return;
+            }
+            const video = node.videoRenderer || node.gridVideoRenderer || node.compactVideoRenderer;
+            if (video && video.videoId && !seen.has(video.videoId)) {
+                const title = readText(video.title) || readText(video.headline);
+                if (!title) return;
+                seen.add(video.videoId);
+                const thumbnails = (video.thumbnail && video.thumbnail.thumbnails) || [];
+                const thumb = thumbnails.length ? thumbnails[thumbnails.length - 1].url : '';
+                items.push({
+                    title: title,
+                    desc: readText(video.ownerText) ||
+                        readText(video.shortBylineText) ||
+                        readText(video.channelName) ||
+                        '',
+                    url: 'https://www.youtube.com/watch?v=' + video.videoId,
+                    hot: readText(video.viewCountText) || readText(video.shortViewCountText) || '',
+                    meta: 'YouTube 推荐',
+                    time: readText(video.publishedTimeText) || readText(video.lengthText) || '',
+                    image: this.normalizeFeedImageUrl(thumb) ||
+                        ('https://i.ytimg.com/vi/' + video.videoId + '/hqdefault.jpg')
+                });
+                return;
+            }
+            Object.keys(node).forEach((key) => walk(node[key]));
+        };
+
+        walk(json);
+        return items.filter((item) => this.isSafeFeedUrl(item.url));
+    },
+    async fetchCustomFeed(source) {
+        const text = await this.fetchFeedText(source.url);
+        const items = this.parseFeedXml(text, source.name, source.url);
+        if (!items.length) throw new Error('引用源没有可用条目');
+        return items;
+    },
+    /**
+     * 通用 RSS / Atom 解析：标题、链接、摘要、时间、配图一次取齐。
+     * @param {string} text XML 文本
+     * @param {string} fallbackName 条目没有来源字段时的来源名
+     * @param {string} baseUrl 用于补全相对链接与图片
+     * @param {{omitDesc?: boolean}} options 额外选项
+     */
+    parseFeedXml(text, fallbackName, baseUrl, options) {
+        const settings = options || {};
+        const doc = new DOMParser().parseFromString(text, 'text/xml');
+        let nodes = Array.from(doc.getElementsByTagName('item'));
+        if (!nodes.length) nodes = Array.from(doc.getElementsByTagName('entry'));
+        if (!nodes.length) return [];
+
+        return nodes.map((node) => {
+            const title = this.feedNodeText(node, 'title');
+            let link = this.feedNodeText(node, 'link');
+            if (!link) {
+                const linkNode = node.getElementsByTagName('link')[0];
+                link = linkNode ? linkNode.getAttribute('href') || '' : '';
+            }
+            const rawDesc = this.feedNodeText(node, 'description') ||
+                this.feedNodeText(node, 'summary') ||
+                this.feedNodeText(node, 'content:encoded') ||
+                this.feedNodeText(node, 'content');
+            const date = this.feedNodeText(node, 'pubDate') ||
+                this.feedNodeText(node, 'published') ||
+                this.feedNodeText(node, 'updated');
+            const source = this.feedNodeText(node, 'News:Source') || fallbackName;
+            const image = this.feedNodeImage(node) || this.extractFeedHtmlImage(rawDesc);
+            const desc = settings.omitDesc ? '' : this.trimFeedText(this.stripFeedTags(rawDesc), 180);
+
+            return {
+                title: title,
+                url: this.resolveFeedUrl(link, baseUrl),
+                desc: desc,
+                hot: '',
+                meta: source,
+                time: this.formatFeedTime(date),
+                image: this.resolveFeedUrl(image, baseUrl)
+            };
+        }).filter((item) => item.title && this.isSafeFeedUrl(item.url));
+    },
+    async fetchBaiduFeed() {
+        const json = await this.fetchFeedJSON('https://top.baidu.com/api/board?platform=wise&tab=realtime');
+        const cards = (json && json.data && json.data.cards) || [];
+        const raw = [];
+
+        cards.forEach((card) => {
+            (card.content || []).forEach((group) => {
+                if (!group) return;
+                if (Array.isArray(group.content)) {
+                    group.content.forEach((item) => raw.push(item));
+                } else if (group.word) {
+                    raw.push(group);
+                }
+            });
+        });
+
+        return raw
+            .filter((item) => item && item.word)
+            .map((item, index) => ({
+                title: item.word,
+                desc: item.desc || '',
+                url: item.url || ('https://www.baidu.com/s?wd=' + encodeURIComponent(item.word)),
+                hot: item.hotScore ? String(item.hotScore) : '',
+                meta: item.isTop ? '置顶' : '百度热搜',
+                time: '',
+                rankTop: !!item.isTop,
+                order: typeof item.index === 'number' ? item.index : index
+            }))
+            .filter((item) => this.isSafeFeedUrl(item.url));
+    },
+    async fetchWeiboFeed() {
+        // 开启该平台的个性化后，优先读取账号自己的关注/推荐流。
+        if (this.isFeedPersonalizedSource('weibo')) {
+            let accountItems = [];
+            try {
+                accountItems = await this.fetchWeiboAccountFeed();
+            } catch (err) {
+                // 未登录或被风控时回退到公开热搜。
+            }
+            if (accountItems.length) return accountItems;
+            this.notifyFeedAccountFallback('weibo', '微博');
+        }
+        const json = await this.fetchFeedJSON('https://weibo.com/ajax/side/hotSearch', {
+            headers: { 'Accept': 'application/json' }
+        });
+        const realtime = (json && json.data && json.data.realtime) || [];
+        return realtime
+            .filter((item) => item && (item.word || item.note) && !item.is_ad)
+            .map((item) => {
+                const word = item.word || item.note;
+                return {
+                    title: word,
+                    desc: '',
+                    url: 'https://s.weibo.com/weibo?q=' + encodeURIComponent('#' + word + '#'),
+                    hot: this.formatFeedCount(item.num),
+                    meta: item.label_name || item.icon_desc || '微博热搜',
+                    time: ''
+                };
+            });
+    },
+    isFeedPersonalizedSource(id) {
+        const map = this.settings.feedPersonalizedSources || {};
+        return map[id] === true;
+    },
+    /**
+     * 带登录 Cookie 请求微博推荐时间线；失败时由调用方回退热搜。
+     */
+    async fetchWeiboAccountFeed() {
+        const headers = { 'Accept': 'application/json' };
+        if (typeof chrome !== 'undefined' && chrome.cookies) {
+            try {
+                const cookie = await chrome.cookies.get({ url: 'https://weibo.com/', name: 'XSRF-TOKEN' });
+                if (cookie && cookie.value) headers['X-XSRF-TOKEN'] = decodeURIComponent(cookie.value);
+            } catch (err) {
+                // 读不到 XSRF Cookie 时仍尝试请求，由接口结果决定。
+            }
+        }
+        const url = 'https://weibo.com/ajax/feed/hottimeline?since_id=0&refresh=0' +
+            '&group_id=102803&containerid=102803&extparam=' +
+            encodeURIComponent('discover|new_feed') + '&max_id=0&count=20';
+        const json = await this.fetchFeedJSON(url, { credentials: 'include', headers: headers });
+        const statuses = (json && json.data && json.data.statuses) || [];
+        return statuses
+            .filter((item) => item && (item.text_raw || item.text))
+            .map((item) => {
+                const text = this.stripFeedTags(item.text_raw || item.text || '')
+                    .replace(/\s+/g, ' ').trim();
+                const pagePic = item.page_info && item.page_info.page_pic;
+                const pic = (pagePic && pagePic.url) ||
+                    (Array.isArray(item.pic_ids) && item.pic_ids[0]
+                        ? 'https://wx1.sinaimg.cn/large/' + item.pic_ids[0] + '.jpg'
+                        : '');
+                const user = item.user || {};
+                return {
+                    title: this.trimFeedText(text, 90) || '微博推荐',
+                    desc: user.screen_name ? '@' + user.screen_name : '',
+                    url: item.mblogid ? ('https://m.weibo.cn/detail/' + item.mblogid)
+                        : (user.id ? 'https://weibo.com/' + user.id : 'https://weibo.com/'),
+                    hot: this.formatFeedCount(
+                        (Number(item.reposts_count) || 0) +
+                        (Number(item.comments_count) || 0) +
+                        (Number(item.attitudes_count) || 0)
+                    ),
+                    meta: '微博推荐',
+                    time: '',
+                    image: this.resolveFeedUrl(pic, 'https://weibo.com/')
+                };
+            })
+            .filter((item) => this.isSafeFeedUrl(item.url));
+    },
+    async fetchDouyinFeed() {
+        const json = await this.fetchFeedJSON('https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/word/');
+        const list = (json && json.word_list) || [];
+        return list
+            .filter((item) => item && item.word)
+            .map((item) => ({
+                title: item.word,
+                desc: '',
+                url: 'https://www.douyin.com/search/' + encodeURIComponent(item.word),
+                hot: this.formatFeedCount(item.hot_value),
+                meta: item.label === 1 ? '热' : '抖音热搜',
+                time: ''
+            }));
+    },
+    async fetchBilibiliFeed() {
+        // 开启该平台的个性化后，优先读取账号自己的观看历史。
+        if (this.isFeedPersonalizedSource('bilibili')) {
+            let accountItems = [];
+            let reason = '';
+            try {
+                accountItems = await this.fetchBilibiliAccountFeed();
+            } catch (err) {
+                // 未登录或被风控时回退到排行榜/热门。
+                reason = err && err.message;
+            }
+            if (accountItems.length) return accountItems;
+            this.notifyFeedAccountFallback('bilibili', 'B站', reason);
+        }
+        let json = await this.fetchFeedJSON('https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=all');
+        let list = (json && json.data && json.data.list) || [];
+        if (!list.length) {
+            // 排行榜风控时回退到综合热门。
+            json = await this.fetchFeedJSON('https://api.bilibili.com/x/web-interface/popular?ps=30&pn=1');
+            list = (json && json.data && json.data.list) || [];
+        }
+        return list
+            .filter((item) => item && item.title)
+            .map((item) => ({
+                title: item.title,
+                desc: [item.owner && item.owner.name, item.tname].filter(Boolean).join(' · '),
+                url: item.bvid ? 'https://www.bilibili.com/video/' + item.bvid : '',
+                hot: this.formatFeedCount(item.stat && item.stat.view),
+                meta: 'B站热门',
+                time: '',
+                image: this.normalizeFeedImageUrl(item.pic)
+            }))
+            .filter((item) => this.isSafeFeedUrl(item.url));
+    },
+    /**
+     * 带登录 Cookie 读取账号首页推荐流。
+     * 首页推荐接口要求 WBI 签名，缺少 w_rid/wts 会被风控拒绝。
+     */
+    async fetchBilibiliAccountFeed() {
+        const keys = await this.getBilibiliWbiKeys();
+        const query = this.signBilibiliWbi({
+            ps: 30,
+            fresh_type: 4,
+            fresh_idx: 1,
+            fresh_idx_1h: 1,
+            brush: 0,
+            feed_version: 'V8',
+            homepage_ver: 1
+        }, keys.imgKey, keys.subKey);
+        const url = 'https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd?' + query;
+        const json = await this.fetchFeedJSON(url, {
+            credentials: 'include',
+            headers: { 'Accept': 'application/json' }
+        });
+        const items = this.normalizeBilibiliAccountItems(json);
+        if (!items.length) throw new Error('B站账号推荐为空');
+        return items;
+    },
+    async getBilibiliWbiKeys() {
+        const now = Date.now();
+        if (this._bilibiliWbi && now - this._bilibiliWbi.ts < 30 * 60 * 1000) {
+            return this._bilibiliWbi;
+        }
+        const json = await this.fetchFeedJSON('https://api.bilibili.com/x/web-interface/nav', {
+            credentials: 'include',
+            headers: { 'Accept': 'application/json' }
+        });
+        const wbi = json && json.data && json.data.wbi_img;
+        if (!wbi || !wbi.img_url || !wbi.sub_url) throw new Error('B站签名口令获取失败');
+        const pickKey = (url) => String(url).split('/').pop().split('.')[0];
+        this._bilibiliWbi = {
+            imgKey: pickKey(wbi.img_url),
+            subKey: pickKey(wbi.sub_url),
+            ts: now
+        };
+        return this._bilibiliWbi;
+    },
+    /**
+     * WBI 签名：参数按键名升序编码后拼接 mixin_key 求 MD5，得到 w_rid。
+     */
+    signBilibiliWbi(params, imgKey, subKey) {
+        const raw = imgKey + subKey;
+        const mixinKey = BILI_MIXIN_KEY_TAB
+            .map((index) => raw[index] || '')
+            .join('')
+            .slice(0, 32);
+        const all = Object.assign({}, params, { wts: Math.floor(Date.now() / 1000) });
+        const query = Object.keys(all)
+            .sort()
+            .map((key) => encodeURIComponent(key) + '=' +
+                encodeURIComponent(String(all[key]).replace(/[!'()*]/g, '')))
+            .join('&');
+        return query + '&w_rid=' + md5Hex(query + mixinKey);
+    },
+    normalizeBilibiliAccountItems(json) {
+        const data = json && json.data;
+        const list = (data && (data.item || data.items)) || [];
+        return list
+            .map((entry) => {
+                if (!entry || !entry.title) return null;
+                const bvid = entry.bvid || (entry.history && entry.history.bvid);
+                // 首页推荐会混入直播与推广，只保留能直接打开的普通视频。
+                if (entry.goto && entry.goto !== 'av') return null;
+                const url = entry.uri || (bvid ? 'https://www.bilibili.com/video/' + bvid : '');
+                if (!url) return null;
+                const reason = entry.rcmd_reason && entry.rcmd_reason.content;
+                return {
+                    title: entry.title,
+                    desc: entry.owner && entry.owner.name ? entry.owner.name : '',
+                    url: url,
+                    hot: this.formatFeedCount(entry.stat && entry.stat.view),
+                    meta: reason || 'B站推荐',
+                    time: '',
+                    image: this.normalizeFeedImageUrl(entry.pic)
+                };
+            })
+            .filter(Boolean)
+            .filter((item) => this.isSafeFeedUrl(item.url));
+    },
+    notifyFeedAccountFallback(id, name, reason) {
+        this._feedNoticeFlags = this._feedNoticeFlags || {};
+        if (this._feedNoticeFlags[id]) return;
+        this._feedNoticeFlags[id] = true;
+        const detail = reason ? '（' + reason + '）' : '';
+        this.showFeedNotice(name + '账号内容获取失败' + detail + '，已回退公开内容');
+    },
+    async fetchToutiaoFeed() {
+        const json = await this.fetchFeedJSON('https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc');
+        const list = (json && json.data) || [];
+        return list
+            .filter((item) => item && item.Title)
+            .map((item) => ({
+                title: item.Title,
+                desc: item.LabelDesc || '',
+                url: item.Url || ('https://so.toutiao.com/search?keyword=' + encodeURIComponent(item.Title)),
+                hot: this.formatFeedCount(item.HotValue),
+                meta: '今日头条',
+                time: '',
+                image: this.normalizeFeedImageUrl(item.Image && item.Image.url)
+            }))
+            .filter((item) => this.isSafeFeedUrl(item.url));
+    },
+    /**
+     * 小红书没有可直接跨域调用的公开热搜接口，因此按可靠性依次尝试多个来源，
+     * 全部失败时回退到必应资讯里的“小红书”相关报道。
+     */
+    async fetchXhsFeed() {
+        const attempts = [
+            { url: 'https://tenapi.cn/v2/xhshot', parse: (json) => this.normalizeXhsHotList(json && json.data) },
+            { url: 'https://edith.xiaohongshu.com/api/sns/v1/search/hot_list', parse: (json) => this.normalizeXhsHotList(json && json.data) },
+            { url: 'https://api.zxki.cn/api/jhrs?type=xhs', parse: (json) => this.normalizeXhsHotList(json && json.data) }
+        ];
+
+        for (const attempt of attempts) {
+            try {
+                const json = await this.fetchFeedJSON(attempt.url, { headers: { 'Accept': 'application/json' } });
+                const items = attempt.parse(json);
+                if (items.length) return items;
+            } catch (err) {
+                // 单个来源不可用时继续尝试下一个。
+            }
+        }
+
+        try {
+            const items = await this.fetchBingFeed('小红书');
+            if (items.length) {
+                return items.map((item) => Object.assign({}, item, { meta: '小红书资讯' }));
+            }
+        } catch (err) {
+            // 回退同样失败时抛出统一错误。
+        }
+        throw new Error('小红书接口暂不可用，请稍后重试');
+    },
+    normalizeXhsHotList(raw) {
+        const list = Array.isArray(raw) ? raw : (raw && (raw.hot_search || raw.hotList || raw.items || raw.queries || raw.list));
+        if (!Array.isArray(list)) return [];
+
+        return list
+            .map((item) => {
+                if (!item) return null;
+                if (typeof item === 'string') {
+                    return {
+                        title: item,
+                        url: 'https://www.xiaohongshu.com/search_result?keyword=' + encodeURIComponent(item),
+                        hot: '',
+                        meta: '小红书热点',
+                        desc: '',
+                        time: ''
+                    };
+                }
+                const title = item.title || item.word || item.searchWord || item.name || item.query;
+                if (!title) return null;
+                return {
+                    title: title,
+                    desc: item.desc || item.description || '',
+                    url: item.url || item.link || ('https://www.xiaohongshu.com/search_result?keyword=' + encodeURIComponent(title)),
+                    hot: this.formatFeedCount(item.hot_value || item.hotValue || item.hot || item.num),
+                    meta: '小红书热点',
+                    time: '',
+                    image: item.cover || item.image || item.img || item.coverUrl || ''
+                };
+            })
+            .filter((item) => item && this.isSafeFeedUrl(item.url));
+    },
+    /**
+     * 给缺图条目补一张主题配图，确保每张卡片都有图片。
+     * 接口自带配图（B站、头条、Yahoo、自定义 RSS）优先保留。
+     */
+    attachFeedImages(items, sourceId) {
+        return items.map((item, index) => {
+            const image = this.normalizeFeedImageUrl(item.image);
+            return Object.assign({}, item, {
+                image: image || this.pickFeedImage(item.title, index, sourceId)
+            });
+        });
+    },
+    pickFeedImage(title, index, sourceId) {
+        const text = String(title || '');
+        let category = 'tech';
+        if (/股|基金|经济|金融|银行|楼市|房价|财报|消费|市场|美元|人民币/.test(text)) {
+            category = 'finance';
+        } else if (/足球|篮球|比赛|冠军|奥运|球队|球员|体育|联赛/.test(text)) {
+            category = 'sports';
+        } else if (/电影|明星|演唱会|综艺|剧|音乐|娱乐|歌手|演员/.test(text)) {
+            category = 'entertainment';
+        } else if (/美国|俄罗斯|日本|国际|外交|战争|总统|全球|欧洲|中东|联合国/.test(text)) {
+            category = 'world';
+        } else if (/天气|旅游|美食|健康|教育|生活|城市|景区|医院/.test(text)) {
+            category = 'life';
+        }
+
+        const pool = FEED_IMAGE_POOL[category] || FEED_IMAGE_POOL.tech;
+        const seed = (index + String(sourceId || '').length) % pool.length;
+        return 'https://images.unsplash.com/' + pool[seed] +
+            '?auto=format&fit=crop&w=' + FEED_IMAGE_WIDTH + '&h=' + FEED_IMAGE_HEIGHT + '&q=75';
+    },
+    normalizeFeedImageUrl(url) {
+        if (!url) return '';
+        let value = String(url).trim();
+        if (value.indexOf('//') === 0) value = 'https:' + value;
+        if (value.indexOf('http://') === 0) value = 'https://' + value.slice(7);
+        return this.isSafeFeedUrl(value) ? value : '';
+    },
+    resolveFeedUrl(url, baseUrl) {
+        if (!url) return '';
+        try {
+            return new URL(url, baseUrl || window.location.href).href;
+        } catch (err) {
+            return '';
+        }
+    },
+    /**
+     * 任一平台在账户页打开个性化推荐，即视为已开启。
+     */
+    isFeedPersonalized() {
+        const map = this.settings.feedPersonalizedSources || {};
+        return Object.keys(map).some((id) => map[id] === true);
+    },
+    /**
+     * 个性化排序：点击过的标题与来源会获得更高权重，未登录时保持原顺序。
+     */
+    personalizeFeedItems(items, sourceId) {
+        if (!this.isFeedPersonalized()) return items;
+        const interests = Array.isArray(this.settings.feedInterest) ? this.settings.feedInterest : [];
+        const affinity = this.settings.feedInterestSources || {};
+        const sourceBoost = Math.min(Number(affinity[sourceId]) || 0, 6) * 0.6;
+        if (!interests.length && !sourceBoost) return items;
+
+        return items
+            .map((item, index) => ({
+                item: item,
+                index: index,
+                score: sourceBoost + this.matchFeedInterest(item.title, interests)
+            }))
+            .sort((a, b) => (b.score - a.score) || (a.index - b.index))
+            .map((entry) => entry.item);
+    },
+    matchFeedInterest(title, interests) {
+        const toGrams = (value) => {
+            const clean = String(value || '').replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, '');
+            const grams = new Set();
+            for (let i = 0; i < clean.length - 1; i += 1) {
+                grams.add(clean.slice(i, i + 2));
+            }
+            return grams;
+        };
+        const target = toGrams(title);
+        if (!target.size) return 0;
+        let score = 0;
+        interests.forEach((interest) => {
+            let hit = 0;
+            toGrams(interest).forEach((gram) => {
+                if (target.has(gram)) hit += 1;
+            });
+            score += Math.min(hit, 6);
+        });
+        return score;
+    },
+    recordFeedInterest(sourceId, title) {
+        if (!sourceId || !title) return;
+        const interests = Array.isArray(this.settings.feedInterest) ? this.settings.feedInterest.slice() : [];
+        const filtered = interests.filter((item) => item !== title);
+        filtered.unshift(title);
+        this.settings.feedInterest = filtered.slice(0, 30);
+
+        const affinity = Object.assign({}, this.settings.feedInterestSources || {});
+        affinity[sourceId] = (Number(affinity[sourceId]) || 0) + 1;
+        this.settings.feedInterestSources = affinity;
+        if (typeof this.saveSettings === 'function') this.saveSettings();
+    },
+    updateFeedSubtitle() {
+        const subtitle = document.querySelector('#feed-view .feed-subtitle');
+        if (!subtitle) return;
+        subtitle.textContent = this.isFeedPersonalized() ? '个性化推荐 · 实时热点' : '实时热点与资讯';
+    },
+    renderFeedList() {
+        const list = document.getElementById('feed-list');
+        if (!list) return;
+
+        if (!this.feedSources.length) {
+            list.innerHTML =
+                '<div class="feed-state">' +
+                    '<span class="material-icons feed-state-icon">rss_feed</span>' +
+                    '<p class="feed-state-title">还没有可用的引用源</p>' +
+                    '<p class="feed-state-desc">请在设置中开启内置平台或添加自定义 RSS 引用</p>' +
+                '</div>';
+            return;
+        }
+
+        const state = this._feedCache[this.feedActiveId];
+        if (!state) {
+            list.innerHTML = this.feedSkeletonHTML();
+            return;
+        }
+
+        if (state.status === 'loading' && !state.items.length) {
+            list.innerHTML = this.feedSkeletonHTML();
+            return;
+        }
+
+        if (state.status === 'error' && !state.items.length) {
+            list.innerHTML =
+                '<div class="feed-state">' +
+                    '<span class="material-icons feed-state-icon">cloud_off</span>' +
+                    '<p class="feed-state-title">暂时获取不到内容</p>' +
+                    '<p class="feed-state-desc">' + this.escapeFeedHTML(state.error) + '</p>' +
+                    '<button type="button" class="feed-retry" data-feed-retry>' +
+                        '<span class="material-icons">refresh</span>重新加载' +
+                    '</button>' +
+                '</div>';
+            return;
+        }
+
+        if (!state.items.length) {
+            list.innerHTML =
+                '<div class="feed-state">' +
+                    '<span class="material-icons feed-state-icon">inbox</span>' +
+                    '<p class="feed-state-title">暂无内容</p>' +
+                    '<p class="feed-state-desc">下拉或点击右上角刷新试试</p>' +
+                '</div>';
+            return;
+        }
+
+        const source = this.getActiveFeedSource();
+        list.innerHTML = state.items
+            .map((item, index) => this.feedItemHTML(item, index, state.items.length, source))
+            .join('');
+    },
+    /**
+     * 大图卡片：第一条作为跨栏精选，其余进入自适应网格。
+     * 有配图显示配图，没有配图（或加载失败）显示 OOOInterface 品牌站位封面。
+     */
+    feedItemHTML(item, index, total, source) {
+        const rank = index + 1;
+        const featured = index === 0 && total >= 3;
+        const order = item.rankTop ? '顶' : String(rank).padStart(2, '0');
+        const icon = source ? source.icon : 'local_fire_department';
+        const image = this.isSafeFeedUrl(item.image)
+            ? '<img class="feed-card-img" src="' + this.escapeFeedHTML(item.image) + '" alt="" loading="lazy"' +
+              ' referrerpolicy="no-referrer" data-seed="' + this.escapeFeedHTML((source ? source.id : 'feed') + index) + '">'
+            : '';
+        // 品牌站位封面：淡绿到青的渐变 + 斜切条纹标志 + 大字排名。
+        const brand =
+            '<span class="feed-card-brand" aria-hidden="true">' +
+                '<span class="feed-brand-lockup">' +
+                    '<span class="feed-brand-mark"><i></i><i></i><i></i></span>' +
+                    '<span class="feed-brand-word">OOOInterface</span>' +
+                '</span>' +
+                '<span class="feed-brand-rank">' + order + '</span>' +
+            '</span>';
+        const watermark = image
+            ? '<span class="material-icons feed-card-watermark">' + icon + '</span>'
+            : '';
+        const hot = item.hot
+            ? '<span class="feed-card-hot"><span class="material-icons">local_fire_department</span>' +
+              this.escapeFeedHTML(item.hot) + '</span>'
+            : '';
+        const desc = item.desc
+            ? '<span class="feed-card-desc">' + this.escapeFeedHTML(item.desc) + '</span>'
+            : '';
+        const time = item.time
+            ? '<span class="feed-card-time">' + this.escapeFeedHTML(item.time) + '</span>'
+            : '';
+        const meta = item.meta
+            ? '<span class="feed-card-source">' + this.escapeFeedHTML(item.meta) + '</span>'
+            : '';
+        const featuredLabel = this.isFeedPersonalized() ? '为你推荐' : '精选热点';
+        const label = featured ? '<span class="feed-card-label">' + featuredLabel + '</span>' : '';
+
+        return '<a class="feed-card' + (featured ? ' feed-card--featured' : '') + '"' +
+                ' data-title="' + this.escapeFeedHTML(item.title) + '"' +
+                ' data-source-id="' + this.escapeFeedHTML(source ? source.id : '') + '"' +
+                ' href="' + this.escapeFeedHTML(item.url) + '" target="_blank" rel="noopener noreferrer">' +
+            '<span class="feed-card-cover' + (image ? ' feed-card-cover--loading' : '') + '" data-rank="' + order + '">' +
+                brand +
+                image +
+                '<span class="feed-card-rank">' + order + '</span>' +
+                label +
+                watermark +
+            '</span>' +
+            '<span class="feed-card-body">' +
+                '<span class="feed-card-title">' + this.escapeFeedHTML(item.title) + '</span>' +
+                desc +
+                '<span class="feed-card-meta">' + hot + meta + time + '</span>' +
+            '</span>' +
+        '</a>';
+    },
+    feedSkeletonHTML() {
+        let html = '';
+        for (let i = 0; i < 6; i += 1) {
+            html += '<div class="feed-card feed-card-skeleton' + (i === 0 ? ' feed-card--featured' : '') + '">' +
+                '<span class="feed-skeleton-cover"></span>' +
+                '<span class="feed-skeleton-body"><span></span><span></span><span></span></span>' +
+            '</div>';
+        }
+        return html;
+    },
+    updateFeedUpdatedLabel(timestamp) {
+        const label = document.getElementById('feed-updated');
+        if (!label) return;
+        if (!timestamp) {
+            label.textContent = '';
+            return;
+        }
+        const date = new Date(timestamp);
+        const hh = String(date.getHours()).padStart(2, '0');
+        const mm = String(date.getMinutes()).padStart(2, '0');
+        label.textContent = '更新于 ' + hh + ':' + mm;
+    },
+    // ---------- 右侧设置：引用源与账户 ----------
+
+    initFeedSettingsUI() {
+        if (this._feedSettingsBound) return;
+        this._feedSettingsBound = true;
+
+        const drill = document.getElementById('feed-settings-drill');
+        if (drill) {
+            drill.addEventListener('click', (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                this.showFeedSettingsInRightPanel();
+            });
+        }
+
+        // 右侧面板内容是动态替换的，事件委托绑在容器上，避免每次重绑。
+        const rightPanel = document.getElementById('right-panel-upper');
+        if (rightPanel) {
+            rightPanel.addEventListener('click', (e) => {
+                const accountButton = e.target.closest('[data-feed-account]');
+                if (accountButton) {
+                    e.stopPropagation();
+                    this.showFeedAccountSettingsInRightPanel(accountButton.dataset.feedAccount);
+                    return;
+                }
+                const remove = e.target.closest('[data-feed-custom-remove]');
+                if (remove) {
+                    this.removeFeedCustomSource(remove.dataset.feedCustomRemove);
+                }
+            });
+            rightPanel.addEventListener('change', (e) => {
+                if (e.target.id === 'feed-enabled-toggle') {
+                    this.settings.feedEnabled = e.target.checked;
+                    this.applyTimeWallSettings();
+                    this.saveSettings();
+                    this.showNotification(e.target.checked ? '信息流：开启' : '信息流：关闭');
+                    return;
+                }
+                const personalizedSource = e.target.closest('[data-feed-personalized-source]');
+                if (personalizedSource) {
+                    const id = personalizedSource.dataset.feedPersonalizedSource;
+                    const map = Object.assign({}, this.settings.feedPersonalizedSources || {});
+                    map[id] = personalizedSource.checked;
+                    this.settings.feedPersonalizedSources = map;
+                    this.saveFeedSettings();
+                    // 切换个性化后清掉该来源缓存，让信息流按新的取数方式重拉。
+                    if (this._feedCache && this._feedCache[id]) delete this._feedCache[id];
+                    if (this.feedOpen && this.feedActiveId === id) this.loadFeedSource(id, true);
+                    this.updateFeedSubtitle();
+                    const state = this._feedAccountState && this._feedAccountState[id];
+                    if (personalizedSource.checked && (!state || state.logged !== true)) {
+                        this.loginFeedAccount(id);
+                    }
+                    return;
+                }
+                if (e.target.matches('[data-feed-source-toggle]')) {
+                    this.toggleFeedSource(e.target.dataset.feedSourceToggle, e.target.checked);
+                }
+            });
+        }
+
+        this.syncFeedSettingsUI();
+    },
+    hasEnabledBuiltinSource(enabledMap) {
+        return FEED_SOURCE_DEFS.some((source) => enabledMap[source.id] !== false);
+    },
+    syncFeedSettingsUI() {
+        if (!this.settings) return;
+        const enabledToggle = document.getElementById('feed-enabled-toggle');
+        if (enabledToggle) enabledToggle.checked = !!this.settings.feedEnabled;
+        const subSettings = document.getElementById('feed-subsettings');
+        if (subSettings) subSettings.style.display = this.settings.feedEnabled ? '' : 'none';
+
+        // 只有右侧信息流面板已经打开时才刷新它的内容。
+        if (document.getElementById('feed-source-options')) {
+            this.renderFeedSourceOptions();
+            // 一分钟内复用缓存，避免重复读取 Cookie。
+            if (typeof chrome !== 'undefined' && chrome.cookies) this.checkFeedAccounts(false);
+        }
+    },
+    /**
+     * 在设置右栏打开信息流管理，结构与右侧其他管理页保持一致。
+     */
+    showFeedSettingsInRightPanel(skipAnimation) {
+        const rightPanel = document.getElementById('right-panel-upper');
+        if (!rightPanel) return;
+        const modal = document.getElementById('settings-modal');
+        if (modal) modal.classList.add('right-panel-open');
+        rightPanel.dataset.subView = 'feed-settings';
+        rightPanel.textContent = '';
+
+        // 与侧边栏配置页相同的两层结构，保证内边距、滚动和滑入动画一致。
+        const wrapper = document.createElement('div');
+        wrapper.className = 'feed-settings-view';
+        const container = document.createElement('div');
+        container.className = 'settings-menu-container' + (skipAnimation ? '' : ' slide-in-right');
+        wrapper.appendChild(container);
+        rightPanel.appendChild(wrapper);
+
+        const enabledGroup = document.createElement('div');
+        enabledGroup.className = 'setting-group';
+        const enabledRow = document.createElement('div');
+        enabledRow.className = 'switch-label';
+        const enabledLabel = document.createElement('span');
+        enabledLabel.className = 'setting-label';
+        enabledLabel.textContent = '信息流';
+        const enabledSwitch = document.createElement('label');
+        enabledSwitch.className = 'switch';
+        const enabledInput = document.createElement('input');
+        enabledInput.type = 'checkbox';
+        enabledInput.id = 'feed-enabled-toggle';
+        const enabledSlider = document.createElement('span');
+        enabledSlider.className = 'slider';
+        enabledSwitch.appendChild(enabledInput);
+        enabledSwitch.appendChild(enabledSlider);
+        enabledRow.appendChild(enabledLabel);
+        enabledRow.appendChild(enabledSwitch);
+        enabledGroup.appendChild(enabledRow);
+        container.appendChild(enabledGroup);
+
+        // 关闭信息流时，下面所有内容整体隐藏，只保留顶部总开关。
+        const subSettings = document.createElement('div');
+        subSettings.id = 'feed-subsettings';
+        container.appendChild(subSettings);
+
+        const sourceOptions = document.createElement('div');
+        sourceOptions.id = 'feed-source-options';
+        sourceOptions.className = 'feed-source-list';
+        subSettings.appendChild(sourceOptions);
+
+        // 与其他管理页一致：底部右下角一个圆形加号，点开后再显示输入表单。
+        const buttonContainer = document.createElement('div');
+        buttonContainer.className = 'settings-menu-button-container';
+        const plusBtn = document.createElement('button');
+        plusBtn.type = 'button';
+        plusBtn.className = 'upload-btn settings-plus-btn';
+        plusBtn.textContent = '+';
+        plusBtn.title = '添加自定义引用';
+        plusBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            this.openFeedCustomAddView();
+        });
+        buttonContainer.appendChild(plusBtn);
+        subSettings.appendChild(buttonContainer);
+
+        if (this._feedSourceSortable) {
+            this._feedSourceSortable.destroy();
+            this._feedSourceSortable = null;
+        }
+        this._feedSourceSortable = attachSortableList(sourceOptions, {
+            itemSelector: '.feed-source-item',
+            handleSelector: '.feed-drag-handle',
+            onCommit: (items) => {
+                const order = items
+                    .map((item) => item.dataset.feedSource)
+                    .filter(Boolean);
+                if (!order.length) return;
+                this.settings.feedSourceOrder = order;
+                this.saveFeedSettings();
+                this.refreshFeedSources();
+            }
+        });
+
+        this.renderFeedSourceOptions();
+        this.syncFeedSettingsUI();
+        if (!skipAnimation) this.checkFeedAccounts(true);
+        // 从子页返回：恢复之前的滚动位置；刚添加过引用则直接滚到新行。
+        if (skipAnimation) {
+            const listEl = document.getElementById('feed-source-options');
+            if (listEl) {
+                const pendingId = this._feedPendingCustomId;
+                this._feedPendingCustomId = null;
+                const row = pendingId &&
+                    listEl.querySelector('[data-feed-custom-id="' + pendingId + '"]');
+                if (row) {
+                    row.scrollIntoView({ block: 'nearest' });
+                } else if (typeof this._feedListScrollTop === 'number') {
+                    listEl.scrollTop = this._feedListScrollTop;
+                }
+            }
+        }
+        this._feedListScrollTop = undefined;
+    },
+    /**
+     * 账户页：只放该平台的个性化推荐开关，避免点箭头直接跳官网。
+     */
+    showFeedAccountSettingsInRightPanel(accountId) {
+        const account = FEED_ACCOUNT_DEFS.find((item) => item.id === accountId);
+        const rightPanel = document.getElementById('right-panel-upper');
+        if (!account || !rightPanel) return;
+        const modal = document.getElementById('settings-modal');
+        if (modal) modal.classList.add('right-panel-open');
+        // 子页沿用面板统一的 push 切换，避免内容硬切。
+        this.panelTransition(rightPanel, 'push', () => {
+            this.renderFeedAccountSettingsView(rightPanel, account);
+        });
+    },
+    renderFeedAccountSettingsView(rightPanel, account) {
+        rightPanel.dataset.subView = 'feed-account';
+        rightPanel.textContent = '';
+
+        const wrapper = document.createElement('div');
+        wrapper.className = 'feed-settings-view';
+        const container = document.createElement('div');
+        container.className = 'settings-menu-container';
+        wrapper.appendChild(container);
+        rightPanel.appendChild(wrapper);
+
+        const group = document.createElement('div');
+        group.className = 'setting-group';
+        const row = document.createElement('div');
+        row.className = 'switch-label';
+        const label = document.createElement('span');
+        label.className = 'setting-label';
+        label.textContent = account.name + '个性化推荐';
+
+        const switchLabel = document.createElement('label');
+        switchLabel.className = 'switch';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.dataset.feedPersonalizedSource = account.id;
+        const map = this.settings.feedPersonalizedSources || {};
+        input.checked = map[account.id] === true;
+        const slider = document.createElement('span');
+        slider.className = 'slider';
+
+        switchLabel.appendChild(input);
+        switchLabel.appendChild(slider);
+        row.appendChild(label);
+        row.appendChild(switchLabel);
+        group.appendChild(row);
+        container.appendChild(group);
+    },
+    /**
+     * 自定义引用添加页：作为右面板子页 push 进入，返回时 pop 回来源列表。
+     */
+    openFeedCustomAddView() {
+        const rightPanel = document.getElementById('right-panel-upper');
+        if (!rightPanel) return;
+        // 记录列表滚动位置，取消返回时原样恢复。
+        const list = document.getElementById('feed-source-options');
+        this._feedListScrollTop = list ? list.scrollTop : 0;
+        const modal = document.getElementById('settings-modal');
+        if (modal) modal.classList.add('right-panel-open');
+        this.panelTransition(rightPanel, 'push', () => {
+            this.renderFeedCustomAddView(rightPanel);
+        });
+    },
+    renderFeedCustomAddView(rightPanel) {
+        rightPanel.dataset.subView = 'feed-custom-add';
+        rightPanel.textContent = '';
+
+        const wrapper = document.createElement('div');
+        wrapper.className = 'feed-settings-view feed-add-view';
+        const container = document.createElement('div');
+        container.className = 'settings-menu-container';
+        wrapper.appendChild(container);
+        rightPanel.appendChild(wrapper);
+
+        const inputWrapper = document.createElement('div');
+        inputWrapper.className = 'quick-links-input-wrapper';
+        const nameInput = document.createElement('input');
+        nameInput.type = 'text';
+        nameInput.id = 'feed-custom-name';
+        nameInput.className = 'setting-input';
+        nameInput.placeholder = '名称';
+        const urlInput = document.createElement('input');
+        urlInput.type = 'url';
+        urlInput.id = 'feed-custom-url';
+        urlInput.className = 'setting-input';
+        urlInput.placeholder = 'RSS 链接';
+        inputWrapper.appendChild(nameInput);
+        inputWrapper.appendChild(urlInput);
+
+        const buttons = document.createElement('div');
+        buttons.className = 'settings-menu-button-container';
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.textContent = '取消';
+        cancelBtn.style.cssText = 'padding:8px 20px;border:1px solid var(--border-color);border-radius:12px;font-size:13px;color:var(--text-color);background:transparent;cursor:pointer;';
+        const confirmBtn = document.createElement('button');
+        confirmBtn.type = 'button';
+        confirmBtn.className = 'settings-menu-confirm-primary';
+        confirmBtn.textContent = '确定';
+        buttons.appendChild(cancelBtn);
+        buttons.appendChild(confirmBtn);
+
+        cancelBtn.addEventListener('click', () => this.closeFeedCustomAddView());
+        confirmBtn.addEventListener('click', () => {
+            if (this.addFeedCustomSource(nameInput.value, urlInput.value)) {
+                this.closeFeedCustomAddView();
+            }
+        });
+        nameInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                urlInput.focus();
+            }
+        });
+        urlInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                confirmBtn.click();
+            }
+        });
+
+        container.appendChild(inputWrapper);
+        container.appendChild(buttons);
+        nameInput.focus();
+    },
+    closeFeedCustomAddView() {
+        const rightPanel = document.getElementById('right-panel-upper');
+        if (!rightPanel) return;
+        this.panelTransition(rightPanel, 'pop', () => {
+            this.showFeedSettingsInRightPanel(true);
+        });
+    },
+    toggleFeedSource(id, next) {
+        const enabled = Object.assign({}, this.settings.feedEnabledSources || {});
+        const candidate = Object.assign({}, enabled, { [id]: next });
+        if (!next && !this.hasEnabledBuiltinSource(candidate)) {
+            this.showFeedNotice('至少保留一个引用源');
+            this.renderFeedSourceOptions();
+            return;
+        }
+        enabled[id] = next;
+        this.settings.feedEnabledSources = enabled;
+        this.saveFeedSettings();
+        this.refreshFeedSources();
+    },
+    renderFeedSourceOptions() {
+        const container = document.getElementById('feed-source-options');
+        if (!container || !this.settings) return;
+
+        const enabled = this.settings.feedEnabledSources || {};
+        const order = Array.isArray(this.settings.feedSourceOrder) ? this.settings.feedSourceOrder : [];
+        const rank = new Map(order.map((id, index) => [id, index]));
+        const sources = FEED_SOURCE_DEFS.slice().sort((a, b) => {
+            const ra = rank.has(a.id) ? rank.get(a.id) : Number.MAX_SAFE_INTEGER;
+            const rb = rank.has(b.id) ? rank.get(b.id) : Number.MAX_SAFE_INTEGER;
+            return ra - rb;
+        });
+
+        container.textContent = '';
+        sources.forEach((source) => {
+            // 与设置页其他开关行完全一致：setting-group + switch-label。
+            const group = document.createElement('div');
+            group.className = 'setting-group feed-source-item';
+            group.dataset.feedSource = source.id;
+
+            const row = document.createElement('div');
+            row.className = 'switch-label';
+
+            const handle = document.createElement('span');
+            handle.className = 'material-icons quick-link-drag-handle feed-drag-handle';
+            handle.textContent = 'drag_indicator';
+
+            const name = document.createElement('span');
+            name.className = 'setting-label feed-source-name';
+            name.textContent = source.name;
+
+            row.appendChild(handle);
+            row.appendChild(name);
+
+            const account = FEED_ACCOUNT_DEFS.find((item) => item.id === source.id);
+            if (account) {
+                const state = this._feedAccountState && this._feedAccountState[source.id];
+                const arrow = document.createElement('button');
+                arrow.type = 'button';
+                arrow.className = 'feed-login-arrow' +
+                    (state && state.logged === true ? ' online' : '');
+                arrow.dataset.feedAccount = source.id;
+                arrow.title = state && state.logged === true ? '已登录' : '个性化推荐';
+                const arrowIcon = document.createElement('span');
+                arrowIcon.className = 'material-icons';
+                arrowIcon.textContent = 'chevron_right';
+                arrow.appendChild(arrowIcon);
+                row.appendChild(arrow);
+            }
+
+            const switchLabel = document.createElement('label');
+            switchLabel.className = 'switch';
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.checked = enabled[source.id] !== false;
+            input.dataset.feedSourceToggle = source.id;
+            const slider = document.createElement('span');
+            slider.className = 'slider';
+            switchLabel.appendChild(input);
+            switchLabel.appendChild(slider);
+            row.appendChild(switchLabel);
+
+            group.appendChild(row);
+            container.appendChild(group);
+        });
+
+        // 自定义引用与内置来源同列展示，不再单独分组或加分隔标签。
+        (this.settings.feedCustomSources || []).forEach((item) => {
+            const group = document.createElement('div');
+            group.className = 'setting-group feed-source-item feed-custom-source';
+            group.dataset.feedCustomId = item.id;
+
+            const row = document.createElement('div');
+            row.className = 'switch-label';
+
+            const name = document.createElement('span');
+            name.className = 'setting-label feed-source-name';
+            name.textContent = item.name || this.feedUrlHost(item.url) || '自定义引用';
+
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'feed-custom-remove';
+            remove.dataset.feedCustomRemove = item.id;
+            remove.title = '删除';
+            remove.setAttribute('aria-label', '删除');
+
+            const removeIcon = document.createElement('span');
+            removeIcon.className = 'material-icons';
+            removeIcon.textContent = 'delete';
+            remove.appendChild(removeIcon);
+
+            row.appendChild(name);
+            row.appendChild(remove);
+            group.appendChild(row);
+            container.appendChild(group);
+        });
+    },
+    addFeedCustomSource(nameValue, urlValue) {
+        const nameInput = document.getElementById('feed-custom-name');
+        const urlInput = document.getElementById('feed-custom-url');
+        const rawUrl = urlValue !== undefined ? urlValue : (urlInput ? urlInput.value : '');
+        const url = String(rawUrl || '').trim();
+        if (!this.isSafeFeedUrl(url)) {
+            this.showFeedNotice('请输入有效的 http(s) RSS 链接');
+            return false;
+        }
+        const list = Array.isArray(this.settings.feedCustomSources)
+            ? this.settings.feedCustomSources.slice()
+            : [];
+        if (list.some((item) => item.url === url)) {
+            this.showFeedNotice('该引用已存在');
+            return false;
+        }
+        if (list.length >= 20) {
+            this.showFeedNotice('自定义引用最多 20 个');
+            return false;
+        }
+
+        const rawName = nameValue !== undefined ? nameValue : (nameInput ? nameInput.value : '');
+        const name = String(rawName || '').trim() || this.feedUrlHost(url) || '自定义引用';
+        list.push({ id: 'rss-' + Date.now(), name: name, url: url });
+        this.settings.feedCustomSources = list;
+        this.saveFeedSettings();
+        // 返回列表后滚动到刚添加的这一行，避免用户以为没生效。
+        this._feedPendingCustomId = list[list.length - 1].id;
+
+        if (nameInput) nameInput.value = '';
+        if (urlInput) urlInput.value = '';
+        this.renderFeedSourceOptions();
+        this.refreshFeedSources();
+        this.showFeedNotice('已添加引用源');
+        return true;
+    },
+    removeFeedCustomSource(id) {
+        const list = (this.settings.feedCustomSources || []).filter((item) => item.id !== id);
+        this.settings.feedCustomSources = list;
+        this.saveFeedSettings();
+        this.renderFeedSourceOptions();
+        this.refreshFeedSources();
+    },
+    saveFeedSettings() {
+        if (typeof this.saveSettings === 'function') this.saveSettings();
+    },
+    showFeedNotice(message) {
+        if (typeof this.showNotification === 'function') {
+            this.showNotification(message);
+        }
+    },
+    async checkFeedAccounts(force) {
+        if (typeof chrome === 'undefined' || !chrome.cookies) {
+            return;
+        }
+        this._feedAccountState = this._feedAccountState || {};
+        const now = Date.now();
+        let changed = false;
+        for (const account of FEED_ACCOUNT_DEFS) {
+            const cached = this._feedAccountState[account.id];
+            if (!force && cached && now - cached.ts < 60000) continue;
+            const logged = await this.readFeedAccountCookie(account);
+            if (!cached || cached.logged !== logged) changed = true;
+            this._feedAccountState[account.id] = { logged: logged, ts: Date.now() };
+        }
+        // 只有登录状态真的变化时才重绘，避免返回时列表被重复重建、滚动跳动。
+        if (changed && document.getElementById('feed-source-options')) this.renderFeedSourceOptions();
+        // 登录完成后，已开启个性化的来源需要用账号数据重新取一次。
+        if (changed && this.feedOpen) {
+            Object.keys(this._feedAccountState).forEach((id) => {
+                if (this.isFeedPersonalizedSource(id) && this._feedCache[id]) delete this._feedCache[id];
+            });
+            if (this.isFeedPersonalizedSource(this.feedActiveId)) {
+                this.loadFeedSource(this.feedActiveId, true);
+            }
+        }
+        if (this.feedOpen) this.updateFeedSubtitle();
+    },
+    readFeedAccountCookie(account) {
+        return new Promise((resolve) => {
+            let settled = false;
+            const finish = (value) => {
+                if (settled) return;
+                settled = true;
+                resolve(value);
+            };
+            try {
+                const result = chrome.cookies.get(
+                    { url: account.cookieUrl, name: account.cookieName },
+                    (cookie) => finish(!!(cookie && cookie.value))
+                );
+                if (result && typeof result.then === 'function') {
+                    result.then((cookie) => finish(!!(cookie && cookie.value))).catch(() => finish(null));
+                }
+            } catch (err) {
+                finish(null);
+            }
+        });
+    },
+    readFeedCookieValue(url, name) {
+        return new Promise((resolve) => {
+            let settled = false;
+            const finish = (value) => {
+                if (settled) return;
+                settled = true;
+                resolve(value || '');
+            };
+            try {
+                if (typeof chrome === 'undefined' || !chrome.cookies) {
+                    finish('');
+                    return;
+                }
+                const result = chrome.cookies.get({ url: url, name: name }, (cookie) => {
+                    finish(cookie && cookie.value ? cookie.value : '');
+                });
+                if (result && typeof result.then === 'function') {
+                    result.then((cookie) => finish(cookie && cookie.value ? cookie.value : ''))
+                        .catch(() => finish(''));
+                }
+            } catch (err) {
+                finish('');
+            }
+        });
+    },
+    async sha1Hex(text) {
+        const data = new TextEncoder().encode(text);
+        const buffer = await crypto.subtle.digest('SHA-1', data);
+        return Array.from(new Uint8Array(buffer))
+            .map((byte) => byte.toString(16).padStart(2, '0'))
+            .join('');
+    },
+    /**
+     * 给 YouTube / X 的账号接口补上 Referer 与 Origin。
+     * 这两个站点会校验请求来源，扩展页默认没有 Referer、Origin 也是 chrome-extension://。
+     */
+    async ensureFeedRequestHeaders() {
+        if (this._feedHeaderRulesReady) return;
+        this._feedHeaderRulesReady = true;
+        if (typeof chrome === 'undefined' || !chrome.declarativeNetRequest) return;
+
+        const buildRules = (withOrigin) => {
+            const makeRule = (id, domain, origin) => {
+                const requestHeaders = [
+                    { header: 'Referer', operation: 'set', value: origin + '/' }
+                ];
+                if (withOrigin) {
+                    requestHeaders.push({ header: 'Origin', operation: 'set', value: origin });
+                }
+                return {
+                    id: id,
+                    priority: 1,
+                    action: { type: 'modifyHeaders', requestHeaders: requestHeaders },
+                    condition: { requestDomains: [domain], resourceTypes: ['xmlhttprequest'] }
+                };
+            };
+            return [
+                makeRule(9201, 'youtube.com', 'https://www.youtube.com'),
+                makeRule(9202, 'x.com', 'https://x.com')
+            ];
+        };
+
+        try {
+            await chrome.declarativeNetRequest.updateSessionRules({
+                removeRuleIds: [9201, 9202],
+                addRules: buildRules(true)
+            });
+        } catch (err) {
+            try {
+                await chrome.declarativeNetRequest.updateSessionRules({
+                    removeRuleIds: [9201, 9202],
+                    addRules: buildRules(false)
+                });
+            } catch (e) {
+                // 规则不可用时仍按原样请求，由接口结果决定是否可用。
+            }
+        }
+    },
+    loginFeedAccount(id) {
+        const account = FEED_ACCOUNT_DEFS.find((item) => item.id === id);
+        if (!account) return;
+        window.open(account.url, '_blank', 'noopener,noreferrer');
+        this.showFeedNotice('已打开' + account.name + '，登录后状态会自动更新');
+        setTimeout(() => this.checkFeedAccounts(true), 2000);
+        setTimeout(() => this.checkFeedAccounts(true), 8000);
+    },
+    async logoutFeedAccount(id) {
+        const account = FEED_ACCOUNT_DEFS.find((item) => item.id === id);
+        if (!account) return;
+        try {
+            if (typeof chrome !== 'undefined' && chrome.cookies) {
+                await chrome.cookies.remove({ url: account.cookieUrl, name: account.cookieName });
+            }
+        } catch (err) {
+            // 删除失败时交给下次状态检测。
+        }
+        await this.checkFeedAccounts(true);
+    },
+    // ---------- 文本与图片工具 ----------
+
+    feedNodeText(node, tagName) {
+        const el = node.getElementsByTagName(tagName)[0];
+        return el && el.textContent ? el.textContent.trim() : '';
+    },
+    feedNodeImage(node) {
+        const direct = this.feedNodeText(node, 'News:Image');
+        if (direct) return direct;
+
+        const media = node.getElementsByTagName('media:content')[0] ||
+            node.getElementsByTagName('media:thumbnail')[0];
+        if (media) {
+            const url = media.getAttribute('url');
+            if (url) return url;
+        }
+
+        const enclosure = node.getElementsByTagName('enclosure')[0];
+        if (enclosure) {
+            const url = enclosure.getAttribute('url');
+            if (url) return url;
+        }
+        return '';
+    },
+    extractFeedHtmlImage(html) {
+        if (!html) return '';
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const img = doc.querySelector('img');
+        return img ? (img.getAttribute('src') || '') : '';
+    },
+    stripFeedTags(text) {
+        if (!text) return '';
+        const doc = new DOMParser().parseFromString(text, 'text/html');
+        return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+    },
+    trimFeedText(text, max) {
+        const value = String(text || '').trim();
+        if (!max || value.length <= max) return value;
+        return value.slice(0, max).replace(/\s+\S*$/, '') + '…';
+    },
+    formatFeedCount(value) {
+        const num = Number(value);
+        if (!num || num < 0) return '';
+        if (num >= 100000000) return (num / 100000000).toFixed(1) + '亿';
+        if (num >= 10000) return Math.round(num / 10000) + '万';
+        return String(num);
+    },
+    formatFeedTime(value) {
+        if (!value) return '';
+        const date = new Date(value);
+        if (isNaN(date.getTime())) return '';
+        const mm = String(date.getMonth() + 1).padStart(2, '0');
+        const dd = String(date.getDate()).padStart(2, '0');
+        const hh = String(date.getHours()).padStart(2, '0');
+        const mi = String(date.getMinutes()).padStart(2, '0');
+        return mm + '-' + dd + ' ' + hh + ':' + mi;
+    },
+    isSafeFeedUrl(url) {
+        if (!url) return false;
+        try {
+            const parsed = new URL(url, window.location.href);
+            return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+        } catch (err) {
+            return false;
+        }
+    },
+    escapeFeedHTML(value) {
+        return String(value == null ? '' : value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+};
+
+// ---------- main/Script/core/quicklinks-export.js ----------
+/**
+ * 快速访问链接的导入与导出：导出为 JSON 文件，导入时兼容 { links: [...] } 与纯数组两种结构。
+ */
+const QuickLinksExporter = (function () {
+    'use strict';
+
+    /**
+     * 构建导出数据（JSON 结构）。
+     * @param {Object} ooo OOOInterface 实例
+     * @returns {Object} 导出数据对象
+     */
+    function buildExportData(ooo) {
+        var links = [];
+        if (ooo && ooo.settings && Array.isArray(ooo.settings.quickLinks)) {
+            links = ooo.settings.quickLinks.filter(function (link) {
+                return link && link.name && link.url;
+            }).map(function (link) {
+                return { name: link.name, url: link.url };
+            });
+        }
+
+        return {
+            app: 'OOOInterface',
+            type: 'quick-links',
+            version: (typeof VERSION !== 'undefined') ? VERSION : '',
+            exportedAt: new Date().toISOString(),
+            links: links
+        };
+    }
+
+    /**
+     * 生成导出文件名，如 OOOInterface-QuickLinks-20260806-153000.json。
+     */
+    function buildFileName() {
+        var now = new Date();
+        var pad = function (n) {
+            return n < 10 ? '0' + n : '' + n;
+        };
+        return 'OOOInterface-QuickLinks-' +
+            now.getFullYear() +
+            pad(now.getMonth() + 1) +
+            pad(now.getDate()) + '-' +
+            pad(now.getHours()) +
+            pad(now.getMinutes()) +
+            pad(now.getSeconds()) +
+            '.json';
+    }
+
+    /**
+     * 将数据对象以 JSON 格式下载。
+     */
+    function downloadJson(data, filename) {
+        var json = JSON.stringify(data, null, 2);
+        var blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+
+        setTimeout(function () {
+            URL.revokeObjectURL(url);
+            if (a.parentNode) {
+                a.parentNode.removeChild(a);
+            }
+        }, 0);
+    }
+
+    /**
+     * 导出当前快速访问链接。
+     * @param {Object} ooo OOOInterface 实例
+     * @returns {boolean} 是否成功导出
+     */
+    function exportQuickLinks(ooo) {
+        var data = buildExportData(ooo);
+
+        if (!data.links.length) {
+            if (ooo && typeof ooo.showNotification === 'function') {
+                ooo.showNotification('没有可导出的快速访问链接');
+            }
+            return false;
+        }
+
+        downloadJson(data, buildFileName());
+
+        if (ooo && typeof ooo.showNotification === 'function') {
+            ooo.showNotification('已导出 ' + data.links.length + ' 个快速访问链接');
+        }
+        return true;
+    }
+
+    return {
+        buildExportData: buildExportData,
+        exportQuickLinks: exportQuickLinks
+    };
+})();
+
+/**
+ * 快速访问链接导入模块：支持导入导出生成的 JSON 文件（含 { links: [...] } 结构）或纯链接数组。
+ */
+const QuickLinksImporter = (function () {
+    'use strict';
+
+    /**
+     * 解析 JSON 文本，提取链接列表。
+     * @param {string} text JSON 文本
+     * @returns {Array} [{name, url}] 列表，解析失败时抛出 Error
+     */
+    function parseImportJson(text) {
+        var data;
+        try {
+            data = JSON.parse(text);
+        } catch (e) {
+            throw new Error('JSON 格式错误，无法解析');
+        }
+
+        var rawLinks;
+        if (Array.isArray(data)) {
+            rawLinks = data;
+        } else if (data && Array.isArray(data.links)) {
+            rawLinks = data.links;
+        } else {
+            throw new Error('JSON 结构不正确，未找到链接列表');
+        }
+
+        var links = [];
+        rawLinks.forEach(function (item) {
+            if (item && typeof item === 'object') {
+                var name = typeof item.name === 'string' ? item.name.trim() : '';
+                var url = typeof item.url === 'string' ? item.url.trim() : '';
+                if (name && url) {
+                    links.push({ name: name, url: url });
+                }
+            }
+        });
+
+        return links;
+    }
+
+    /**
+     * 将链接列表合并到现有快速访问链接（同名同址去重）。
+     * @param {Array} existing 现有链接列表
+     * @param {Array} incoming 待导入链接列表
+     * @returns {{added: Array, skipped: number}}
+     */
+    function mergeLinks(existing, incoming) {
+        var seen = {};
+        (existing || []).forEach(function (link) {
+            if (link && link.name && link.url) {
+                seen[link.name + '\n' + link.url] = true;
+            }
+        });
+
+        var added = [];
+        var skipped = 0;
+        (incoming || []).forEach(function (link) {
+            var key = link.name + '\n' + link.url;
+            if (seen[key]) {
+                skipped++;
+            } else {
+                seen[key] = true;
+                added.push(link);
+            }
+        });
+
+        return { added: added, skipped: skipped };
+    }
+
+    /**
+     * 导入 JSON 文本到快速访问链接。
+     * @param {Object} ooo OOOInterface 实例
+     * @param {string} text JSON 文本
+     * @returns {boolean} 是否导入成功
+     */
+    function importQuickLinks(ooo, text) {
+        var notify = function (msg) {
+            if (ooo && typeof ooo.showNotification === 'function') {
+                ooo.showNotification(msg);
+            }
+        };
+
+        if (!ooo || !ooo.settings || !Array.isArray(ooo.settings.quickLinks)) {
+            return false;
+        }
+
+        var links;
+        try {
+            links = parseImportJson(text);
+        } catch (e) {
+            notify('导入失败：' + e.message);
+            return false;
+        }
+
+        if (!links.length) {
+            notify('文件中没有有效的快速访问链接');
+            return false;
+        }
+
+        var result = mergeLinks(ooo.settings.quickLinks, links);
+        if (!result.added.length) {
+            notify('导入的链接均已存在，无需重复导入');
+            return false;
+        }
+
+        result.added.forEach(function (link) {
+            ooo.settings.quickLinks.push(link);
+        });
+
+        if (typeof ooo.saveSettings === 'function') {
+            ooo.saveSettings();
+        }
+
+        var msg = '已导入 ' + result.added.length + ' 个快速访问链接';
+        if (result.skipped > 0) {
+            msg += '，跳过 ' + result.skipped + ' 个重复项';
+        }
+        notify(msg);
+        return true;
+    }
+
+    return {
+        parseImportJson: parseImportJson,
+        mergeLinks: mergeLinks,
+        importQuickLinks: importQuickLinks
+    };
+})();
 
 // ---------- main/Script/core/mixins/QuickLinksMixin.js ----------
 /**
@@ -12969,6 +16594,7 @@ updateQuickLinksListInMenu (listContainer) {
 // 鼠标滚轮一格带 wheelDeltaY=±120，仍然一格即触发（见下方 wheelTick）。
 const SCROLL_TRIGGER_PX = 40;       // 触发一次模式切换所需的同方向累计位移
 const SCROLL_GESTURE_GAP_MS = 250;  // 两帧间隔超过它视为新手势，累计清零
+const STAGE_SWITCH_LOCK_MS = 700;   // 切换后短暂锁定，保证一次手势只推进一层
 
 const SearchMixin = {
     copySearchContent() {
@@ -13027,11 +16653,14 @@ const SearchMixin = {
         // 不能再走下面的累计判定（否则一次 swipe 只累加一帧，永远到不了阈值）。
         if (e.touchGesture) {
             this._scrollGesture = null;
-            if (e.deltaY > 0 && !this.isScrolled) {
-                this.showWallpaper();
-            } else if (e.deltaY < 0 && this.isScrolled) {
-                this.restoreHomepage();
+            const touchNow = window.performance && performance.now ? performance.now() : Date.now();
+            if (touchNow < (this._stageLockUntil || 0)) return;
+            if (e.deltaY > 0) {
+                this.advanceViewStage();
+            } else if (e.deltaY < 0) {
+                this.retreatViewStage();
             }
+            this._stageLockUntil = touchNow + STAGE_SWITCH_LOCK_MS;
             return;
         }
 
@@ -13048,14 +16677,18 @@ const SearchMixin = {
         else if (e.deltaMode === 2) dy *= window.innerHeight || 800;
 
         const now = window.performance && performance.now ? performance.now() : Date.now();
+        // 每次切换后短暂锁定，避免一次连续滑动连跳两层。
+        if (now < (this._stageLockUntil || 0)) return;
         let gesture = this._scrollGesture;
         if (!gesture || now - gesture.last > SCROLL_GESTURE_GAP_MS) {
-            gesture = this._scrollGesture = { dir: 0, dist: 0, last: now };
+            gesture = this._scrollGesture = { dir: 0, dist: 0, last: now, consumed: false };
         }
         const dir = dy > 0 ? 1 : -1;
         if (gesture.dir !== dir) {
             gesture.dir = dir;
             gesture.dist = 0;
+            // 反向是一次新的意图，允许立即退回上一层。
+            gesture.consumed = false;
         }
         gesture.last = now;
         gesture.dist += Math.abs(dy);
@@ -13067,6 +16700,10 @@ const SearchMixin = {
             e.wheelDeltaY != null ? e.wheelDeltaY : (e.wheelDelta || 0)
         ) >= 120;
 
+        // 一次连续滑动只前进一层：进入时间墙后必须松手再滑，才会进入信息流。
+        // 触摸板的惯性滚动会连续发出小位移，没有这道拦截就会一口气滑到底。
+        if (gesture.consumed && dir > 0) return;
+
         // 累计还不够：不切换模式，也不打断正在进行的动画
         if (gesture.dist < SCROLL_TRIGGER_PX && !wheelTick) return;
         gesture.dist = 0;
@@ -13077,13 +16714,20 @@ const SearchMixin = {
             this._animationTimeout = null;
         }
 
-        // 向下滚动出现壁纸
-        if (dir > 0 && !this.isScrolled) {
-            this.showWallpaper();
+        // 方向决定前进还是后退：-> 首页→壁纸→时间墙→信息流，<- 逐层返回。
+        if (dir > 0) {
+            this.advanceViewStage();
+        } else {
+            this.retreatViewStage();
         }
-        // 向上滚动恢复
-        else if (dir < 0 && this.isScrolled) {
-            this.restoreHomepage();
+        this._stageLockUntil = now + STAGE_SWITCH_LOCK_MS;
+
+        // 标记本次手势已用掉；showWallpaper 可能把累计对象清空，这里补一个已消费的手势。
+        if (this._scrollGesture) {
+            this._scrollGesture.consumed = true;
+            this._scrollGesture.dist = 0;
+        } else {
+            this._scrollGesture = { dir, dist: 0, last: now, consumed: true };
         }
     },
     switchEngine(engine) {
@@ -13147,6 +16791,10 @@ const SearchMixin = {
             this.executeTranslateModeQuery(trimmedQuery);
             return;
         }
+        if (this.searchCommandMode === 'si') {
+            this.executeSiAgentQuery(trimmedQuery);
+            return;
+        }
 
         // 「/」命令语法兜底路径（正常流程中前缀在输入空格时已被替换）：不进入搜索历史。
         if (trimmedQuery.startsWith('/')) {
@@ -13196,7 +16844,8 @@ const SearchMixin = {
     getSlashCommands() {
         return [
             { name: 'web', icon: 'language', desc: '打开网页' },
-            { name: 'translate', icon: 'translate', desc: '翻译文本' }
+            { name: 'translate', icon: 'translate', desc: '翻译文本' },
+            { name: 'si', icon: 'smart_toy', desc: 'SI Agent 访问' }
         ];
     },
     isWebCommand(word) {
@@ -13204,6 +16853,9 @@ const SearchMixin = {
     },
     isTranslateCommand(word) {
         return ['translate', 't', '翻译'].includes((word || '').toLowerCase());
+    },
+    isSiCommand(word) {
+        return ['si', 'agent', 'siagent', 'superintelligence', '智能'].includes((word || '').toLowerCase());
     },
     syncSearchAssistantUI(value) {
         if (typeof value !== 'string') value = '';
@@ -13223,13 +16875,22 @@ const SearchMixin = {
             return;
         }
 
+        if (this.searchCommandMode === 'si') {
+            this.hideSearchCommandList();
+            this.updateSearchModeChip();
+            this.refreshSearchDropdownPanels();
+            return;
+        }
+
         if (value.startsWith('/')) {
             this.hideSearchHistory();
 
             // 「/别名 + 空格」：把前缀替换为左侧 chip，剩余文本作为参数继续输入。
             const entered = value.match(/^\/(\S+)\s([\s\S]*)$/);
-            if (entered && (this.isWebCommand(entered[1]) || this.isTranslateCommand(entered[1]))) {
-                const mode = this.isWebCommand(entered[1]) ? 'web' : 'translate';
+            if (entered && (this.isWebCommand(entered[1]) || this.isTranslateCommand(entered[1]) || this.isSiCommand(entered[1]))) {
+                const mode = this.isWebCommand(entered[1])
+                    ? 'web'
+                    : (this.isTranslateCommand(entered[1]) ? 'translate' : 'si');
                 const searchInput = document.getElementById('search-input');
                 if (searchInput) {
                     searchInput.value = entered[2] || '';
@@ -13291,7 +16952,9 @@ const SearchMixin = {
             if (cmd.name.toLowerCase().startsWith(filter)) return true;
             const extraAliases = this.isWebCommand(cmd.name)
                 ? ['w', '网址']
-                : (this.isTranslateCommand(cmd.name) ? ['t', '翻译'] : []);
+                : (this.isTranslateCommand(cmd.name)
+                    ? ['t', '翻译']
+                    : (this.isSiCommand(cmd.name) ? ['agent', '智能'] : []));
             return extraAliases.some(alias => alias.toLowerCase().startsWith(filter));
         });
 
@@ -13303,6 +16966,7 @@ const SearchMixin = {
         this.commandListState = { visible: true, items: items, highlight: -1 };
         this.renderSearchCommandItems();
         this.refreshSearchDropdownPanels();
+        this.setSearchIconExpanded(true);
     },
     hideSearchCommandList() {
         const container = document.getElementById('search-command-container');
@@ -13313,6 +16977,42 @@ const SearchMixin = {
             this.commandListState.visible = false;
             this.commandListState.highlight = -1;
         }
+        this.setSearchIconExpanded(false);
+    },
+    setSearchIconExpanded(expanded) {
+        const icon = document.getElementById('search-icon');
+        if (icon) icon.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    },
+    /**
+     * 搜索图标点击：展开或收起完整指令列表。
+     * 按下时列表已可见就视为收起，避免 pointerdown 里的同步渲染先把列表打开、点击又把它关掉。
+     */
+    toggleSearchCommandMenu() {
+        const wasVisible = typeof this._commandListVisibleOnPress === 'boolean'
+            ? this._commandListVisibleOnPress
+            : !!(this.commandListState && this.commandListState.visible);
+        this._commandListVisibleOnPress = undefined;
+        if (wasVisible) {
+            this.hideSearchCommandList();
+            return;
+        }
+        this.showSearchCommandMenu();
+    },
+    showSearchCommandMenu() {
+        const items = this.getSlashCommands();
+        if (items.length === 0) return;
+
+        // 先聚焦再展开：focus 事件会按输入内容重渲染下拉，放在后面会把刚打开的列表关掉。
+        const searchInput = document.getElementById('search-input');
+        if (searchInput && document.activeElement !== searchInput) {
+            searchInput.focus();
+        }
+
+        this.hideSearchHistory();
+        this.commandListState = { visible: true, items: items, highlight: -1 };
+        this.renderSearchCommandItems();
+        this.refreshSearchDropdownPanels();
+        this.setSearchIconExpanded(true);
     },
     renderSearchCommandItems() {
         const list = document.querySelector('.search-command-list');
@@ -13358,7 +17058,9 @@ const SearchMixin = {
             clearBtn.style.display = 'none';
         }
 
-        this.enterSearchCommandMode(this.isWebCommand(cmd.name) ? 'web' : 'translate');
+        this.enterSearchCommandMode(this.isWebCommand(cmd.name)
+            ? 'web'
+            : (this.isTranslateCommand(cmd.name) ? 'translate' : 'si'));
     },
     enterSearchCommandMode(mode) {
         this.searchCommandMode = mode;
@@ -13371,7 +17073,8 @@ const SearchMixin = {
         if (searchInput) {
             searchInput.focus();
         }
-        this.showNotification('已进入' + (mode === 'web' ? '网址' : '翻译') + '模式');
+        const modeLabel = mode === 'web' ? '网址' : (mode === 'translate' ? '翻译' : 'SI Agent');
+        this.showNotification('已进入' + modeLabel + '模式');
     },
     exitSearchCommandMode(clearInput = true) {
         this.searchCommandMode = null;
@@ -13394,7 +17097,14 @@ const SearchMixin = {
 
         const searchContainer = document.querySelector('.search-container');
         if (searchContainer) {
-            searchContainer.classList.toggle('mode-active', !!this.searchCommandMode);
+            const active = !!this.searchCommandMode;
+            searchContainer.classList.toggle('mode-active', active);
+            // 图标在模式内已收缩隐去，同时移出键盘焦点顺序，避免 Tab 落到看不见的按钮上。
+            const searchIcon = document.getElementById('search-icon');
+            if (searchIcon) {
+                searchIcon.setAttribute('aria-hidden', active ? 'true' : 'false');
+                searchIcon.tabIndex = active ? -1 : 0;
+            }
         }
 
         const iconEl = chip.querySelector('.search-mode-chip-icon');
@@ -13409,6 +17119,10 @@ const SearchMixin = {
             textEl.textContent = this.translateSelectedPair
                 ? this.translateSelectedPair.from.label + '→' + this.translateSelectedPair.to.label
                 : '翻译';
+            chip.classList.add('expanded');
+        } else if (this.searchCommandMode === 'si') {
+            iconEl.textContent = 'smart_toy';
+            textEl.textContent = 'SI Agent';
             chip.classList.add('expanded');
         } else {
             chip.classList.remove('expanded');
@@ -14119,7 +17833,17 @@ const TranslateMixin = {
             return;
         }
 
-        this.showNotification('未知命令：“/' + word + '”，可用命令：web(w)、translate(t)');
+        if (this.isSiCommand(word)) {
+            const rest = (match[2] || '').trim();
+            if (!rest) {
+                this.showNotification('请输入要发送给 SI Agent 的内容，例如：/si 帮我总结这段话');
+                return;
+            }
+            await this.executeSiAgentQuery(rest);
+            return;
+        }
+
+        this.showNotification('未知命令：“/' + word + '”，可用命令：web(w)、translate(t)、si');
     },
     resolveTranslateLanguage(rawCode) {
         const code = (rawCode || '').toLowerCase().trim();
@@ -14240,6 +17964,1267 @@ const TranslateMixin = {
     },
 };
 
+// ---------- main/Script/core/mixins/SiAgentMixin.js ----------
+/**
+ * SI Agent 访问：搜索框 /si 指令的请求、流式应答面板，
+ * 以及设置右栏的 SI 账户配置（MCP 接入或纯 API 调用）。
+ */
+
+// ---------- 预设 ----------
+
+const SI_MODE_DEFS = [
+    { value: 'mcp', label: 'MCP 接入' },
+    { value: 'direct', label: '纯 API 调用' }
+];
+
+// 请求协议：endpoint 用于在服务地址后补全路径，model 是未填写模型时的兜底值。
+const SI_PROTOCOL_DEFS = [
+    { value: 'chat', label: 'OpenAI Chat Completions', endpoint: '/chat/completions', model: 'gpt-4o-mini' },
+    { value: 'responses', label: 'OpenAI Responses', endpoint: '/responses', model: 'gpt-5-codex' },
+    { value: 'anthropic', label: 'Anthropic Messages', endpoint: '/v1/messages', model: 'claude-sonnet-4-5' },
+    { value: 'gemini', label: 'Gemini generateContent', endpoint: '', model: 'gemini-2.5-flash' },
+    { value: 'ollama', label: 'Ollama Chat', endpoint: '/api/chat', model: 'llama3.2' }
+];
+
+// 接入预设。mcp 统一走本地 OOO Agent Hub，由 Hub 转发给正在值守的 MCP Agent；
+// direct 为模型厂商或自建网关的 API；baseUrl 与 model 用作输入框为空时的默认值。
+const SI_PROVIDER_DEFS = [
+    {
+        // 配套 OOOMCP：Codex / Claude Code / Gemini CLI / DSH 等工具接入同一个 Hub。
+        value: 'ooo-hub', mode: 'mcp', label: 'OOO Agent Hub（本地）',
+        protocol: 'chat', baseUrl: 'http://127.0.0.1:18790/v1', model: 'auto',
+        placeholder: 'http://127.0.0.1:18790/v1'
+    },
+    {
+        value: 'openai', mode: 'direct', label: 'OpenAI',
+        protocol: 'chat', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini',
+        placeholder: 'https://api.openai.com/v1'
+    },
+    {
+        value: 'deepseek', mode: 'direct', label: 'DeepSeek',
+        protocol: 'chat', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat',
+        placeholder: 'https://api.deepseek.com/v1'
+    },
+    {
+        value: 'anthropic', mode: 'direct', label: 'Anthropic Claude',
+        protocol: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-4-5',
+        placeholder: 'https://api.anthropic.com'
+    },
+    {
+        value: 'gemini', mode: 'direct', label: 'Google Gemini',
+        protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', model: 'gemini-2.5-flash',
+        placeholder: 'https://generativelanguage.googleapis.com'
+    },
+    {
+        value: 'qwen', mode: 'direct', label: '通义千问',
+        protocol: 'chat', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus',
+        placeholder: 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+    },
+    {
+        value: 'moonshot', mode: 'direct', label: 'Moonshot Kimi',
+        protocol: 'chat', baseUrl: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k',
+        placeholder: 'https://api.moonshot.cn/v1'
+    },
+    {
+        value: 'zhipu', mode: 'direct', label: '智谱 GLM',
+        protocol: 'chat', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4.5',
+        placeholder: 'https://open.bigmodel.cn/api/paas/v4'
+    },
+    {
+        value: 'openrouter', mode: 'direct', label: 'OpenRouter',
+        protocol: 'chat', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini',
+        placeholder: 'https://openrouter.ai/api/v1'
+    },
+    {
+        value: 'groq', mode: 'direct', label: 'Groq',
+        protocol: 'chat', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile',
+        placeholder: 'https://api.groq.com/openai/v1'
+    },
+    {
+        value: 'ollama', mode: 'direct', label: 'Ollama',
+        protocol: 'ollama', baseUrl: 'http://127.0.0.1:11434', model: 'llama3.2',
+        placeholder: 'http://127.0.0.1:11434'
+    },
+    {
+        value: 'lmstudio', mode: 'direct', label: 'LM Studio',
+        protocol: 'chat', baseUrl: 'http://127.0.0.1:1234/v1', model: '',
+        placeholder: 'http://127.0.0.1:1234/v1'
+    },
+    {
+        value: 'custom', mode: 'direct', label: '自定义模型服务',
+        protocol: 'chat', baseUrl: '', model: '',
+        placeholder: 'https://api.example.com/v1'
+    }
+];
+
+function getSiProviderDefsByMode(mode) {
+    return SI_PROVIDER_DEFS.filter(def => def.mode === mode);
+}
+
+// 聊天记录单独存储，避免把大段对话塞进设置快照；条数与单条长度都做上限，防止无限增长。
+const SI_CHAT_STORAGE_KEY = 'oooSiChatHistory';
+const SI_CHAT_MAX_MESSAGES = 60;
+const SI_CHAT_MAX_CONTENT = 20000;
+
+function getSiProviderDef(mode, value) {
+    const defs = getSiProviderDefsByMode(mode);
+    return defs.find(def => def.value === value) || defs[0];
+}
+
+function getSiProtocolDef(value) {
+    return SI_PROTOCOL_DEFS.find(def => def.value === value) || SI_PROTOCOL_DEFS[0];
+}
+
+/**
+ * 服务地址归一化：只填端口时补成本机地址，省略协议时按本机/远程补 http/https。
+ * 扩展页里的无协议地址会被当成相对路径解析到 chrome-extension:// 下，请求必然失败。
+ */
+function normalizeSiBaseUrl(value) {
+    const url = (value || '').trim();
+    if (!url) return '';
+    if (/^\d{2,5}$/.test(url)) return 'http://127.0.0.1:' + url;
+    if (/^https?:\/\//i.test(url)) return url;
+
+    const stripped = url.replace(/^\/+/, '');
+    const host = stripped.split('/')[0].split(':')[0].toLowerCase();
+    const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0'
+        || host === '::1' || /^192\.168\./.test(host) || /^10\./.test(host)
+        || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+    return (isLocal ? 'http://' : 'https://') + stripped;
+}
+
+/**
+ * 归一化 SI 配置，同时迁移旧版字段：
+ *   - mode：harness/local 收敛为 mcp，direct/remote 保持为 direct；
+ *   - 旧 harness 预设如果填过自定义地址，迁到「纯 API 调用 → 自定义模型服务」，保留地址与模型；
+ *   - 其余旧 harness 配置统一收敛到 OOO Agent Hub。
+ */
+function normalizeSiAgentConfig(raw) {
+    const src = (raw && typeof raw === 'object') ? raw : {};
+    const directMode = src.mode === 'direct' || src.mode === 'remote';
+    const rawBaseUrl = normalizeSiBaseUrl(src.baseUrl);
+    const rawModel = typeof src.model === 'string' ? src.model.trim() : '';
+    const legacyProvider = typeof src.provider === 'string' ? src.provider : '';
+
+    let mode = directMode ? 'direct' : 'mcp';
+    let provider = '';
+    if (directMode) {
+        provider = legacyProvider || (src.format === 'deepseek' ? 'deepseek' : 'openai');
+    } else if (legacyProvider !== 'ooo-hub' && rawBaseUrl) {
+        // 用户原先自己填过网关地址，改走纯 API 不丢配置。
+        mode = 'direct';
+        provider = 'custom';
+    } else {
+        provider = 'ooo-hub';
+    }
+
+    const providerDef = getSiProviderDef(mode, provider);
+    const protocol = mode === 'mcp'
+        ? providerDef.protocol
+        : (SI_PROTOCOL_DEFS.some(def => def.value === src.protocol) ? src.protocol : providerDef.protocol);
+    const migratedToHub = mode === 'mcp' && legacyProvider !== 'ooo-hub';
+
+    return {
+        mode: mode,
+        provider: providerDef.value,
+        protocol: protocol,
+        baseUrl: rawBaseUrl || (mode === 'mcp' ? providerDef.baseUrl : ''),
+        apiKey: typeof src.apiKey === 'string' ? src.apiKey.trim() : '',
+        model: mode === 'mcp'
+            ? ((migratedToHub || !rawModel) ? providerDef.model : rawModel)
+            : rawModel
+    };
+}
+
+/**
+ * 在服务地址后补全端点路径；已带该路径或已带 /v1 前缀时不重复拼接。
+ */
+function appendSiPath(baseUrl, path) {
+    const base = baseUrl.replace(/\/+$/, '');
+    if (!path) return base;
+    if (base.endsWith(path)) return base;
+    if (path.indexOf('/v1/') === 0 && /\/v1$/.test(base)) return base + path.slice(3);
+    return base + path;
+}
+
+// Gemini 的模型名与动作都在路径里，且流式必须带 alt=sse。
+function buildSiGeminiUrl(baseUrl, model) {
+    const base = baseUrl.replace(/\/+$/, '');
+    if (base.indexOf(':streamGenerateContent') !== -1) {
+        if (base.indexOf('alt=sse') !== -1) return base;
+        return base + (base.indexOf('?') === -1 ? '?' : '&') + 'alt=sse';
+    }
+    const modelPath = '/models/' + encodeURIComponent(model) + ':streamGenerateContent?alt=sse';
+    if (/\/v1(beta)?$/.test(base)) return base + modelPath;
+    return base + '/v1beta' + modelPath;
+}
+
+const SiAgentMixin = {
+    // ---------- 配置 ----------
+
+    getSiAgentConfig() {
+        return normalizeSiAgentConfig(this.settings && this.settings.siAgent);
+    },
+    getSiAgentSummary() {
+        const cfg = this.getSiAgentConfig();
+        if (!cfg.baseUrl) return '未配置';
+        if (cfg.mode === 'mcp') return 'MCP 接入';
+        return getSiProviderDef(cfg.mode, cfg.provider).label + ' · API';
+    },
+    syncSiAccountSummary() {
+        const selected = document.getElementById('si-account-selected');
+        if (selected) selected.textContent = this.getSiAgentSummary();
+    },
+
+    // ---------- 聊天记录存储 ----------
+
+    /**
+     * 读取已保存的聊天记录：优先 chrome.storage.local，扩展存储不可用时回退 localStorage。
+     * 返回值只保留合法消息，并截断超长内容与超出上限的旧消息。
+     */
+    async readSiChatHistory() {
+        let stored = null;
+        try {
+            if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+                const result = await chrome.storage.local.get(SI_CHAT_STORAGE_KEY);
+                stored = result ? result[SI_CHAT_STORAGE_KEY] : null;
+            }
+        } catch (e) {
+            stored = null;
+        }
+        if (!Array.isArray(stored)) {
+            try {
+                const raw = localStorage.getItem(SI_CHAT_STORAGE_KEY);
+                stored = raw ? JSON.parse(raw) : [];
+            } catch (e) {
+                stored = [];
+            }
+        }
+        if (!Array.isArray(stored)) return [];
+        return stored
+            .filter(item => item && (item.role === 'user' || item.role === 'assistant')
+                && typeof item.content === 'string')
+            .map(item => ({
+                role: item.role,
+                content: item.content.slice(0, SI_CHAT_MAX_CONTENT)
+            }))
+            .slice(-SI_CHAT_MAX_MESSAGES);
+    },
+    saveSiChatHistory() {
+        const messages = (this._siMessages || [])
+            .filter(item => item && typeof item.content === 'string')
+            .slice(-SI_CHAT_MAX_MESSAGES)
+            .map(item => ({
+                role: item.role === 'user' ? 'user' : 'assistant',
+                content: item.content.slice(0, SI_CHAT_MAX_CONTENT)
+            }));
+        const writeLocal = () => {
+            try {
+                localStorage.setItem(SI_CHAT_STORAGE_KEY, JSON.stringify(messages));
+            } catch (e) {
+                this.showNotification('聊天记录保存失败');
+            }
+        };
+        try {
+            if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+                const result = chrome.storage.local.set({ [SI_CHAT_STORAGE_KEY]: messages });
+                if (result && typeof result.catch === 'function') {
+                    result.catch(writeLocal);
+                }
+                return;
+            }
+        } catch (e) {
+            // 扩展存储异常时走下面的本地回退。
+        }
+        writeLocal();
+    },
+    removeSiChatHistory() {
+        try {
+            if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+                const result = chrome.storage.local.remove(SI_CHAT_STORAGE_KEY);
+                if (result && typeof result.catch === 'function') result.catch(() => {});
+            }
+        } catch (e) {
+            // 扩展存储不可用时只清理本地回退。
+        }
+        try {
+            localStorage.removeItem(SI_CHAT_STORAGE_KEY);
+        } catch (e) { /* 忽略 */ }
+    },
+    /** 首次打开面板前把历史装载到 _siMessages，之后的会话直接沿用内存里的消息。 */
+    async ensureSiChatHistoryLoaded() {
+        if (this._siHistoryLoaded) return;
+        this._siHistoryLoaded = true;
+        if (this._siMessages && this._siMessages.length > 0) return;
+        this._siMessages = await this.readSiChatHistory();
+    },
+    clearSiChatHistory() {
+        // 先中止在途请求并作废其 runId，避免停止后把残留回复重新写回记录。
+        if (this._siAbort) {
+            try {
+                this._siAbort.abort();
+            } catch (e) { /* 忽略 */ }
+        }
+        this._siRunId = (this._siRunId || 0) + 1;
+        this._siBusy = false;
+        this._siAbort = null;
+        this._siMessages = [];
+        this._siHistoryLoaded = true;
+        this.removeSiChatHistory();
+        const body = document.getElementById('si-agent-body');
+        if (body) body.innerHTML = '';
+        this.setSiStatus('');
+        this.setSiComposerBusy(false);
+        this.showNotification('SI 聊天记录已清空');
+    },
+    exportSiChatHistory() {
+        const messages = (this._siMessages || []).filter(item => item && typeof item.content === 'string');
+        if (messages.length === 0) {
+            this.showNotification('暂无聊天记录');
+            return;
+        }
+        const version = (typeof VERSION !== 'undefined') ? VERSION : 'unknown';
+        const now = new Date();
+        const timestamp = now.toISOString();
+        const lines = [
+            '# SI Agent 聊天记录',
+            '',
+            '- 导出时间：' + now.toLocaleString('zh-CN', { hour12: false }),
+            '- 版本：' + version,
+            ''
+        ];
+        messages.forEach(message => {
+            lines.push(message.role === 'user' ? '## 用户' : '## SI Agent', '', message.content, '');
+        });
+
+        const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'SI-Agent-Chat-' + timestamp.replace(/[:T]/g, '-').slice(0, 19) + '.md';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+            URL.revokeObjectURL(url);
+            if (a.parentNode) a.parentNode.removeChild(a);
+        }, 0);
+        this.showNotification('聊天记录已导出');
+    },
+
+    // ---------- 设置右栏 ----------
+
+    openSiAccountSettings() {
+        const modal = document.getElementById('settings-modal');
+        if (!modal || !modal.classList.contains('show')) {
+            // 从 /si 的未配置提示进入：先打开设置，等弹窗开始显示后再渲染右栏。
+            this.openSettings('context');
+            setTimeout(() => this.showSiAccountInRightPanel(), 100);
+            return;
+        }
+        this.showSiAccountInRightPanel();
+    },
+    showSiAccountInRightPanel() {
+        const rightPanel = document.getElementById('right-panel-upper');
+        if (!rightPanel) return;
+        this.exitSidePanelScope();
+        const modal = document.getElementById('settings-modal');
+        if (modal) modal.classList.add('right-panel-open');
+        this.renderSiAccountView(rightPanel);
+    },
+    renderSiAccountView(rightPanelUpper, skipAnimation) {
+        if (!rightPanelUpper) return;
+        const cfg = this.getSiAgentConfig();
+        const isMcp = cfg.mode === 'mcp';
+        const modeDef = SI_MODE_DEFS.find(def => def.value === cfg.mode) || SI_MODE_DEFS[0];
+        const providerDef = getSiProviderDef(cfg.mode, cfg.provider);
+        const protocolDef = getSiProtocolDef(cfg.protocol);
+
+        rightPanelUpper.innerHTML = '';
+        delete rightPanelUpper.dataset.subView;
+        rightPanelUpper.dataset.menuType = 'si-account';
+
+        const container = document.createElement('div');
+        container.className = 'settings-menu-container si-account-view' + (skipAnimation ? '' : ' slide-in-right');
+
+        container.appendChild(this.siBuildNavRow('接入方式:', modeDef.label, () => this.openSiPicker('mode')));
+        if (!isMcp) {
+            container.appendChild(this.siBuildNavRow('模型提供方:', providerDef.label, () => this.openSiPicker('provider')));
+            container.appendChild(this.siBuildNavRow('请求协议:', protocolDef.label, () => this.openSiPicker('protocol')));
+        }
+
+        const urlRow = this.siBuildInputRow('服务地址:', {
+            id: 'si-base-url',
+            value: cfg.baseUrl,
+            placeholder: providerDef.placeholder
+        });
+        const keyRow = this.siBuildInputRow('API Key:', {
+            id: 'si-api-key',
+            type: 'password',
+            value: cfg.apiKey,
+            placeholder: '可留空'
+        });
+        const modelRow = this.siBuildInputRow('模型:', {
+            id: 'si-model',
+            value: cfg.model,
+            placeholder: providerDef.model || protocolDef.model
+        });
+        container.appendChild(urlRow.group);
+        container.appendChild(keyRow.group);
+        container.appendChild(modelRow.group);
+
+        const buttonContainer = document.createElement('div');
+        buttonContainer.className = 'settings-menu-button-container';
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'settings-menu-confirm-primary';
+        saveBtn.textContent = '保存';
+        buttonContainer.appendChild(saveBtn);
+        container.appendChild(buttonContainer);
+
+        const save = () => {
+            const baseUrl = urlRow.input.value.trim();
+            if (!baseUrl) {
+                this.showNotification('请填写服务地址');
+                urlRow.input.focus();
+                return;
+            }
+            this.settings.siAgent = normalizeSiAgentConfig({
+                mode: cfg.mode,
+                provider: cfg.provider,
+                protocol: cfg.protocol,
+                baseUrl: baseUrl,
+                apiKey: keyRow.input.value,
+                model: modelRow.input.value
+            });
+            this.saveSettings();
+            this.syncSiAccountSummary();
+            this.showNotification('SI 账户设置已保存');
+        };
+        saveBtn.addEventListener('click', save);
+        [urlRow.input, keyRow.input, modelRow.input].forEach(input => {
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    save();
+                }
+            });
+        });
+
+        rightPanelUpper.appendChild(container);
+    },
+    /**
+     * 可下钻行：与设置主页「小组件列表 / 快速访问链接」同款（右向箭头，点击进入子页）。
+     */
+    siBuildNavRow(labelText, statusText, onClick) {
+        const group = document.createElement('div');
+        group.className = 'setting-group';
+
+        const label = document.createElement('label');
+        label.textContent = labelText;
+        group.appendChild(label);
+
+        const box = document.createElement('div');
+        box.className = 'custom-select';
+        const selected = document.createElement('div');
+        selected.className = 'select-selected select-drill';
+        selected.textContent = statusText;
+        selected.addEventListener('click', (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            onClick();
+        });
+        box.appendChild(selected);
+        group.appendChild(box);
+        return group;
+    },
+    siBuildInputRow(labelText, opts) {
+        const group = document.createElement('div');
+        group.className = 'setting-group';
+
+        const label = document.createElement('label');
+        label.textContent = labelText;
+        group.appendChild(label);
+
+        const input = document.createElement('input');
+        input.type = opts.type || 'text';
+        input.className = 'setting-input';
+        input.id = opts.id;
+        input.value = opts.value || '';
+        input.placeholder = opts.placeholder || '';
+        input.autocomplete = 'off';
+        group.appendChild(input);
+
+        return { group: group, input: input };
+    },
+    /**
+     * 进入选择页前把输入框内容收回设置：面板重绘后不丢失未保存的地址与密钥。
+     */
+    captureSiFormValues() {
+        const rightPanel = document.getElementById('right-panel-upper');
+        const urlInput = document.getElementById('si-base-url');
+        if (!rightPanel || !urlInput || rightPanel.dataset.subView) return;
+        const keyInput = document.getElementById('si-api-key');
+        const modelInput = document.getElementById('si-model');
+        const cfg = this.getSiAgentConfig();
+        this.settings.siAgent = normalizeSiAgentConfig({
+            mode: cfg.mode,
+            provider: cfg.provider,
+            protocol: cfg.protocol,
+            baseUrl: urlInput.value,
+            apiKey: keyInput ? keyInput.value : cfg.apiKey,
+            model: modelInput ? modelInput.value : cfg.model
+        });
+    },
+    openSiPicker(kind) {
+        const rightPanel = document.getElementById('right-panel-upper');
+        if (!rightPanel) return;
+        this.captureSiFormValues();
+        const modal = document.getElementById('settings-modal');
+        if (modal) modal.classList.add('right-panel-open');
+        this.panelTransition(rightPanel, 'push', () => this.renderSiPickerView(rightPanel, kind));
+    },
+    getSiPickerDefs(kind) {
+        if (kind === 'mode') return SI_MODE_DEFS;
+        if (kind === 'protocol') return SI_PROTOCOL_DEFS;
+        return getSiProviderDefsByMode(this.getSiAgentConfig().mode);
+    },
+    renderSiPickerView(rightPanel, kind) {
+        if (!rightPanel) return;
+        rightPanel.dataset.menuType = 'si-account';
+        rightPanel.dataset.subView = 'si-picker-' + kind;
+        rightPanel.innerHTML = '';
+
+        const cfg = this.getSiAgentConfig();
+        const current = kind === 'provider' ? cfg.provider : cfg[kind];
+
+        const container = document.createElement('div');
+        container.className = 'settings-menu-container';
+        const optionsList = document.createElement('div');
+        optionsList.className = 'settings-menu-options';
+
+        this.getSiPickerDefs(kind).forEach(def => {
+            const option = document.createElement('div');
+            option.className = 'settings-menu-option';
+            option.textContent = def.label;
+            if (def.value === current) option.classList.add('selected');
+            option.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.applySiPickerChoice(kind, def.value);
+            });
+            optionsList.appendChild(option);
+        });
+
+        container.appendChild(optionsList);
+        rightPanel.appendChild(container);
+    },
+    /**
+     * 选择页的改动即时生效：与其他设置项一致，选择后立即持久化并回到表单页。
+     * 服务地址与模型只在为空或仍是上一个预设的默认值时替换，避免覆盖用户已填内容。
+     */
+    applySiPickerChoice(kind, value) {
+        const cfg = this.getSiAgentConfig();
+        const prevProviderDef = getSiProviderDef(cfg.mode, cfg.provider);
+        let next = cfg;
+
+        if (kind === 'mode') {
+            const mode = value === 'direct' ? 'direct' : 'mcp';
+            const providerDef = getSiProviderDef(mode, cfg.provider);
+            next = Object.assign({}, cfg, {
+                mode: mode,
+                provider: providerDef.value,
+                protocol: providerDef.protocol,
+                baseUrl: (!cfg.baseUrl || cfg.baseUrl === prevProviderDef.baseUrl) ? providerDef.baseUrl : cfg.baseUrl,
+                model: mode === 'mcp'
+                    ? providerDef.model
+                    : ((!cfg.model || cfg.model === prevProviderDef.model) ? providerDef.model : cfg.model)
+            });
+        } else if (kind === 'provider') {
+            const providerDef = getSiProviderDef(cfg.mode, value);
+            next = Object.assign({}, cfg, {
+                provider: providerDef.value,
+                protocol: providerDef.protocol,
+                baseUrl: (!cfg.baseUrl || cfg.baseUrl === prevProviderDef.baseUrl) ? providerDef.baseUrl : cfg.baseUrl,
+                model: (!cfg.model || cfg.model === prevProviderDef.model) ? providerDef.model : cfg.model
+            });
+        } else if (kind === 'protocol') {
+            next = Object.assign({}, cfg, { protocol: getSiProtocolDef(value).value });
+        }
+
+        this.settings.siAgent = normalizeSiAgentConfig(next);
+        this.saveSettings();
+        this.syncSiAccountSummary();
+
+        const rightPanel = document.getElementById('right-panel-upper');
+        if (rightPanel) {
+            this.panelTransition(rightPanel, 'pop', () => this.renderSiAccountView(rightPanel, true));
+        }
+    },
+    backFromSiPicker(rightPanel) {
+        const panel = rightPanel || document.getElementById('right-panel-upper');
+        if (!panel) return;
+        this.panelTransition(panel, 'pop', () => this.renderSiAccountView(panel, true));
+    },
+
+    // ---------- 对话面板 ----------
+
+    async executeSiAgentQuery(text) {
+        const query = (text || '').trim();
+        if (!query) {
+            this.showNotification('请输入要发送给 SI Agent 的内容');
+            return;
+        }
+
+        const cfg = this.getSiAgentConfig();
+        if (!cfg.baseUrl) {
+            this.showNotification('请先在 设置 → SI 账户设置 中填写服务地址');
+            this.openSiAccountSettings();
+            return;
+        }
+
+        await this.ensureSiChatHistoryLoaded();
+
+        // 离开搜索框的组件模式，把空间让给对话面板。
+        const searchInput = document.getElementById('search-input');
+        if (searchInput) searchInput.value = '';
+        const clearBtn = document.querySelector('.search-clear-btn');
+        if (clearBtn) clearBtn.style.display = 'none';
+        this.exitSearchCommandMode(false);
+        this.hideSearchCommandList();
+        this.hideSearchHistory();
+        this.setFocusSearchFocused(false);
+        if (searchInput) searchInput.blur();
+
+        this._siMessages = this._siMessages || [];
+        this._siMessages.push({ role: 'user', content: query });
+        this.saveSiChatHistory();
+        this.showSiAgentPanel(cfg);
+        await this.sendSiAgentMessage();
+    },
+    showSiAgentPanel(cfg) {
+        const panel = document.getElementById('si-agent-panel');
+        const body = document.getElementById('si-agent-body');
+        if (!panel || !body) return;
+
+        this.setupSiAgentPanel();
+
+        body.innerHTML = '';
+        (this._siMessages || []).forEach(message => this.appendSiBubble(message.role, message.content));
+        const meta = document.getElementById('si-agent-meta');
+        if (meta) {
+            const parts = [cfg.mode === 'mcp' ? 'MCP 接入' : getSiProviderDef(cfg.mode, cfg.provider).label];
+            if (cfg.model) parts.push(cfg.model);
+            meta.textContent = parts.join(' · ');
+        }
+        this.setSiStatus('');
+        this.setSiComposerBusy(false);
+
+        const input = document.getElementById('si-agent-input');
+        if (input) input.value = '';
+
+        panel.classList.add('show');
+        panel.setAttribute('aria-hidden', 'false');
+    },
+    setupSiAgentPanel() {
+        const panel = document.getElementById('si-agent-panel');
+        if (!panel || this._siPanelBound) return;
+        this._siPanelBound = true;
+
+        const closeBtn = document.getElementById('si-agent-close');
+        if (closeBtn) closeBtn.addEventListener('click', () => this.closeSiAgentPanel());
+
+        const clearBtn = document.getElementById('si-agent-clear');
+        if (clearBtn) clearBtn.addEventListener('click', () => this.clearSiChatHistory());
+
+        const exportBtn = document.getElementById('si-agent-export');
+        if (exportBtn) exportBtn.addEventListener('click', () => this.exportSiChatHistory());
+
+        panel.addEventListener('click', (e) => {
+            if (e.target === panel) this.closeSiAgentPanel();
+        });
+
+        const sendBtn = document.getElementById('si-agent-send');
+        if (sendBtn) sendBtn.addEventListener('click', () => this.submitSiComposer());
+
+        const input = document.getElementById('si-agent-input');
+        if (input) {
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    this.submitSiComposer();
+                }
+            });
+        }
+
+        // 捕获阶段拦截 Esc，避免同一次按键再触发设置弹窗的关闭逻辑。
+        this._siEscHandler = (e) => {
+            if (e.key !== 'Escape') return;
+            if (!panel.classList.contains('show')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            this.closeSiAgentPanel();
+        };
+        document.addEventListener('keydown', this._siEscHandler, true);
+    },
+    closeSiAgentPanel() {
+        if (this._siAbort) {
+            try {
+                this._siAbort.abort();
+            } catch (e) { /* 忽略 */ }
+        }
+        const panel = document.getElementById('si-agent-panel');
+        if (panel) {
+            panel.classList.remove('show');
+            panel.setAttribute('aria-hidden', 'true');
+        }
+        const input = document.getElementById('si-agent-input');
+        if (input) input.blur();
+        // 保留 _siMessages：关闭面板后聊天记录继续存在内存与存储中，下次打开可继续。
+    },
+    appendSiBubble(role, content) {
+        const body = document.getElementById('si-agent-body');
+        if (!body) return null;
+        const bubble = document.createElement('div');
+        bubble.className = 'si-agent-msg ' + (role === 'user' ? 'user' : 'assistant');
+        bubble.textContent = content || '';
+        body.appendChild(bubble);
+        this.scrollSiBody();
+        return bubble;
+    },
+    scrollSiBody() {
+        const body = document.getElementById('si-agent-body');
+        if (body) body.scrollTop = body.scrollHeight;
+    },
+    setSiStatus(text) {
+        const status = document.getElementById('si-agent-status');
+        if (status) status.textContent = text || '';
+    },
+    setSiComposerBusy(busy) {
+        const sendBtn = document.getElementById('si-agent-send');
+        const input = document.getElementById('si-agent-input');
+        if (sendBtn) {
+            const icon = sendBtn.querySelector('.material-icons');
+            sendBtn.classList.toggle('stop', busy);
+            sendBtn.title = busy ? '停止' : '发送';
+            sendBtn.setAttribute('aria-label', busy ? '停止' : '发送');
+            if (icon) icon.textContent = busy ? 'stop' : 'arrow_upward';
+        }
+        if (input) input.disabled = busy;
+    },
+    submitSiComposer() {
+        if (this._siBusy) {
+            if (this._siAbort) this._siAbort.abort();
+            return;
+        }
+        const input = document.getElementById('si-agent-input');
+        if (!input) return;
+        const text = input.value.trim();
+        if (!text) return;
+        input.value = '';
+        this._siMessages = this._siMessages || [];
+        this._siMessages.push({ role: 'user', content: text });
+        this.saveSiChatHistory();
+        this.appendSiBubble('user', text);
+        this.sendSiAgentMessage();
+    },
+    async sendSiAgentMessage() {
+        if (this._siBusy) return;
+        const cfg = this.getSiAgentConfig();
+        const messages = this._siMessages || [];
+        if (messages.length === 0) return;
+
+        if (!cfg.baseUrl) {
+            this.setSiStatus('请先在设置 → SI 账户设置 中填写服务地址');
+            return;
+        }
+
+        this._siBusy = true;
+        const runId = (this._siRunId || 0) + 1;
+        this._siRunId = runId;
+        this.setSiComposerBusy(true);
+        this.setSiStatus('正在连接…');
+
+        const assistantEl = this.appendSiBubble('assistant', '');
+        if (assistantEl) assistantEl.classList.add('streaming');
+        let fullText = '';
+        let requestUrl = '';
+
+        this._siAbort = new AbortController();
+        try {
+            const request = this.buildSiRequest(cfg, messages);
+            const sendOptions = {
+                method: 'POST',
+                headers: request.headers,
+                body: JSON.stringify(request.body),
+                signal: this._siAbort.signal
+            };
+            requestUrl = request.url;
+            let response = await this.siFetch(request.url, sendOptions);
+            // 本地 OpenAI 兼容服务有的挂在根路径、有的挂在 /v1：主机后没写路径时，
+            // 先按用户填写的地址请求，404/405 再自动试另一种，避免猜错前缀。
+            if ((response.status === 404 || response.status === 405) && request.fallbackUrl) {
+                requestUrl = request.fallbackUrl;
+                response = await this.siFetch(request.fallbackUrl, sendOptions);
+            }
+            if (!response.ok) {
+                const detail = await response.text().catch(() => '');
+                throw new Error(this.describeSiHttpError(response.status, detail));
+            }
+
+            // MCP 模式下「响应头到了」不等于「开始生成」，要等 Agent 真接单。
+            const serving = this.readSiServingAgent(response);
+            if (cfg.mode === 'mcp') {
+                this.setSiStatus(serving ? serving + ' 已接单，正在生成…' : '等待 Agent 接单…');
+            } else {
+                this.setSiStatus('正在生成…');
+            }
+            let streaming = false;
+            fullText = await this.consumeSiResponse(response, cfg.protocol, (partial) => {
+                if (!streaming) {
+                    streaming = true;
+                    this.setSiStatus('正在生成…');
+                }
+                if (assistantEl) assistantEl.textContent = partial;
+                this.scrollSiBody();
+            });
+            if (!fullText.trim()) throw new Error('服务未返回内容');
+
+            if (assistantEl) assistantEl.textContent = fullText;
+            this._siMessages.push({ role: 'assistant', content: fullText });
+            this.saveSiChatHistory();
+            this.setSiStatus(serving ? '由 ' + serving + ' 回答' : '');
+        } catch (err) {
+            if (runId !== this._siRunId) return;
+            if (err.name === 'AbortError') {
+                if (fullText.trim()) {
+                    this._siMessages.push({ role: 'assistant', content: fullText });
+                    this.saveSiChatHistory();
+                }
+                if (assistantEl) {
+                    assistantEl.textContent = (fullText || assistantEl.textContent || '') + '\n（已停止）';
+                    assistantEl.classList.add('aborted');
+                }
+                this.setSiStatus('已停止');
+            } else {
+                if (assistantEl) {
+                    assistantEl.textContent = '请求失败：' + this.describeSiError(err, requestUrl, cfg);
+                    assistantEl.classList.add('error');
+                }
+                this.setSiStatus('请求失败');
+            }
+        } finally {
+            if (runId !== this._siRunId) return;
+            if (assistantEl) assistantEl.classList.remove('streaming');
+            this._siBusy = false;
+            this._siAbort = null;
+            this.setSiComposerBusy(false);
+            this.scrollSiBody();
+            const panel = document.getElementById('si-agent-panel');
+            const input = document.getElementById('si-agent-input');
+            if (panel && panel.classList.contains('show') && input) input.focus();
+        }
+    },
+    async siFetch(url, options) {
+        try {
+            return await fetch(url, options);
+        } catch (err) {
+            // 用户主动停止时不能被代理回退重新发一次请求。
+            if (err.name === 'AbortError') throw err;
+            if (typeof ProxyManager !== 'undefined' && ProxyManager.isProxyEnabled()) {
+                return await ProxyManager.proxiedFetch(url, options);
+            }
+            throw err;
+        }
+    },
+    /** 读取 Hub 回填的实际接单 Agent（响应头 X-OOO-Agent）。 */
+    readSiServingAgent(response) {
+        try {
+            const raw = response.headers && response.headers.get('x-ooo-agent');
+            return raw ? decodeURIComponent(raw) : '';
+        } catch (e) {
+            return '';
+        }
+    },
+    /**
+     * 把非 2xx 响应翻译成一句话：本地 Hub 的报错体是 {error:{message}}，
+     * 直接把 JSON 原样丢进气泡可读性太差。
+     */
+    describeSiHttpError(status, body) {
+        const raw = (body || '').trim();
+        let message = raw;
+        if (raw) {
+            try {
+                const parsed = JSON.parse(raw);
+                if (parsed && parsed.error && typeof parsed.error.message === 'string') {
+                    message = parsed.error.message;
+                }
+            } catch (e) { /* 不是 JSON，按原文用 */ }
+        }
+        if (message.length > 300) message = message.slice(0, 300) + '…';
+        return 'HTTP ' + status + (message ? '：' + message : '');
+    },
+    /**
+     * 把请求失败翻译成可操作的提示：网络错误给出实际请求地址，
+     * 404 额外提示地址前缀与协议可能不匹配，便于直接对照本地服务端点。
+     */
+    describeSiError(err, requestUrl, cfg) {
+        const raw = (err && err.message) ? err.message : String(err);
+        let message;
+        if (/Failed to fetch|NetworkError|Load failed|ERR_/i.test(raw)) {
+            message = '无法连接到 ' + (requestUrl || '服务地址')
+                + '\n请确认服务已启动、端口正确，且地址带 http:// 或 https://';
+            if (cfg && cfg.mode === 'mcp') {
+                message += '\n请先启动本地中枢：在 OOOMCP 目录运行 node cli.js up'
+                    + '（没装过就跑 node cli.js install 一键安装），'
+                    + '然后在 Agent 工具里说「连接 OOO，开始值守」。';
+            }
+        } else {
+            message = raw + (requestUrl ? '\n请求地址：' + requestUrl : '');
+        }
+        if (/^HTTP (404|405)/.test(raw)) {
+            message += '\n提示：地址或协议可能不匹配，可检查是否需要 /v1 前缀；'
+                + 'Ollama（默认端口 11434）需要在「请求协议」选择 Ollama Chat。';
+        }
+        return message;
+    },
+
+    // ---------- 请求与解析 ----------
+
+    /**
+     * 按协议拼接请求：服务地址允许直接写完整端点，否则自动补上对应路径。
+     */
+    buildSiRequest(cfg, messages) {
+        const providerDef = getSiProviderDef(cfg.mode, cfg.provider);
+        const protocolDef = getSiProtocolDef(cfg.protocol);
+        const model = cfg.model || providerDef.model || protocolDef.model;
+        const baseUrl = cfg.baseUrl.replace(/\/+$/, '');
+        const headers = { 'Content-Type': 'application/json' };
+        let url = '';
+        let body;
+
+        if (cfg.protocol === 'anthropic') {
+            if (cfg.apiKey) headers['x-api-key'] = cfg.apiKey;
+            headers['anthropic-version'] = '2023-06-01';
+            // 浏览器直连 Anthropic 官方接口需要显式声明，否则会被 CORS 预检拦下。
+            headers['anthropic-dangerous-direct-browser-access'] = 'true';
+            url = appendSiPath(baseUrl, protocolDef.endpoint);
+
+            const system = messages
+                .filter(message => message.role === 'system')
+                .map(message => message.content)
+                .join('\n');
+            body = {
+                model: model,
+                max_tokens: 4096,
+                messages: messages
+                    .filter(message => message.role !== 'system')
+                    .map(message => ({
+                        role: message.role === 'assistant' ? 'assistant' : 'user',
+                        content: message.content
+                    })),
+                stream: true
+            };
+            if (system) body.system = system;
+        } else if (cfg.protocol === 'gemini') {
+            if (cfg.apiKey) headers['x-goog-api-key'] = cfg.apiKey;
+            url = buildSiGeminiUrl(baseUrl, model);
+
+            const system = messages
+                .filter(message => message.role === 'system')
+                .map(message => message.content)
+                .join('\n');
+            body = {
+                contents: messages
+                    .filter(message => message.role !== 'system')
+                    .map(message => ({
+                        role: message.role === 'assistant' ? 'model' : 'user',
+                        parts: [{ text: message.content }]
+                    }))
+            };
+            if (system) body.systemInstruction = { parts: [{ text: system }] };
+        } else if (cfg.protocol === 'ollama') {
+            if (cfg.apiKey) headers.Authorization = 'Bearer ' + cfg.apiKey;
+            url = appendSiPath(baseUrl, protocolDef.endpoint);
+            body = {
+                model: model,
+                messages: messages.map(message => ({ role: message.role, content: message.content })),
+                stream: true
+            };
+        } else if (cfg.protocol === 'responses') {
+            if (cfg.apiKey) headers.Authorization = 'Bearer ' + cfg.apiKey;
+            url = appendSiPath(baseUrl, protocolDef.endpoint);
+            body = {
+                model: model,
+                input: messages.map(message => ({
+                    role: message.role,
+                    content: [{
+                        type: message.role === 'assistant' ? 'output_text' : 'input_text',
+                        text: message.content
+                    }]
+                })),
+                stream: true
+            };
+        } else {
+            if (cfg.apiKey) headers.Authorization = 'Bearer ' + cfg.apiKey;
+            url = appendSiPath(baseUrl, protocolDef.endpoint);
+            body = {
+                model: model,
+                messages: messages.map(message => ({
+                    role: message.role,
+                    content: message.content
+                })),
+                stream: true
+            };
+        }
+
+        // OpenAI 兼容服务有两种常见部署：根路径或 /v1 下。
+        // 主机后没有写路径时先按原样请求，404 再自动试补上 /v1 的地址。
+        let fallbackUrl = '';
+        if (cfg.protocol === 'chat' || cfg.protocol === 'responses') {
+            const afterScheme = baseUrl.replace(/^https?:\/\//i, '');
+            if (afterScheme.indexOf('/') === -1) {
+                const candidate = appendSiPath(baseUrl + '/v1', protocolDef.endpoint);
+                if (candidate !== url) fallbackUrl = candidate;
+            }
+        }
+
+        return { url: url, fallbackUrl: fallbackUrl, headers: headers, body: body };
+    },
+    async consumeSiResponse(response, protocol, onPartial) {
+        const contentType = (response.headers.get('content-type') || '').toLowerCase();
+        if (!response.body || contentType.includes('application/json')) {
+            const raw = await response.text();
+            return this.parseSiJsonText(raw, protocol);
+        }
+
+        // Ollama 的流式响应是逐行 JSON，其余协议统一按 SSE 的 data: 行解析。
+        const isNdjson = contentType.includes('ndjson');
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+        let raw = '';
+        let text = '';
+        let sawEvent = false;
+        let streamError = '';
+
+        const handleLine = (line) => {
+            const cleaned = line.replace(/\r$/, '').trim();
+            if (!cleaned) return;
+            let payload = cleaned;
+            if (!isNdjson) {
+                if (!cleaned.startsWith('data:')) return;
+                payload = cleaned.slice(5).trim();
+                if (!payload || payload === '[DONE]') return;
+            }
+            let event;
+            try {
+                event = JSON.parse(payload);
+            } catch (e) {
+                return;
+            }
+            sawEvent = true;
+            if (event && event.type === 'error' && event.error && typeof event.error.message === 'string') {
+                streamError = event.error.message;
+                return;
+            }
+            const delta = this.extractSiDelta(event, protocol);
+            if (delta) {
+                text += delta;
+                onPartial(text);
+            } else if (!text) {
+                // 部分实现只发送 done/completed 事件，没有逐字 delta。
+                const finalText = this.extractSiDoneText(event, protocol);
+                if (finalText) {
+                    text = finalText;
+                    onPartial(text);
+                }
+            }
+        };
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const chunk = decoder.decode(value, { stream: true });
+            raw += chunk;
+            buffer += chunk;
+            const lines = buffer.split('\n');
+            buffer = lines.pop();
+            lines.forEach(handleLine);
+        }
+        buffer += decoder.decode();
+        if (buffer) handleLine(buffer);
+
+        if (text) return text;
+        if (streamError) throw new Error(streamError);
+        if (sawEvent) return '';
+
+        // 非流式的纯文本或 JSON 回退。
+        const parsed = this.parseSiJsonText(raw, protocol);
+        if (parsed) {
+            onPartial(parsed);
+            return parsed;
+        }
+        return raw.trim();
+    },
+    parseSiJsonText(raw, protocol) {
+        const trimmed = (raw || '').trim();
+        if (!trimmed) return '';
+        try {
+            return this.extractSiResponseText(JSON.parse(trimmed), protocol) || trimmed;
+        } catch (e) {
+            return trimmed;
+        }
+    },
+    extractSiDelta(event, protocol) {
+        if (!event || typeof event !== 'object') return '';
+
+        if (protocol === 'anthropic') {
+            if (event.type === 'content_block_delta' && event.delta && typeof event.delta.text === 'string') {
+                return event.delta.text;
+            }
+            if (event.type === 'content_block_start' && event.content_block
+                && typeof event.content_block.text === 'string') {
+                return event.content_block.text;
+            }
+            return '';
+        }
+
+        if (protocol === 'gemini') {
+            const candidate = Array.isArray(event.candidates) ? event.candidates[0] : null;
+            return candidate ? this.extractSiGeminiText(candidate.content) : '';
+        }
+
+        if (protocol === 'ollama') {
+            if (event.message && typeof event.message.content === 'string') return event.message.content;
+            if (typeof event.response === 'string') return event.response;
+            return '';
+        }
+
+        if (protocol === 'responses') {
+            if (event.type === 'response.output_text.delta' && typeof event.delta === 'string') {
+                return event.delta;
+            }
+            if (event.type === 'response.content_part.delta'
+                && event.delta && typeof event.delta.text === 'string') {
+                return event.delta.text;
+            }
+            if (typeof event.delta === 'string' && typeof event.type === 'string'
+                && event.type.indexOf('delta') !== -1) {
+                return event.delta;
+            }
+            return '';
+        }
+
+        const choice = Array.isArray(event.choices) ? event.choices[0] : null;
+        if (choice) {
+            if (choice.delta && typeof choice.delta.content === 'string') return choice.delta.content;
+            if (choice.message) return this.extractSiContentValue(choice.message.content);
+            if (typeof choice.text === 'string') return choice.text;
+        }
+        if (typeof event.delta === 'string') return event.delta;
+        if (typeof event.content === 'string') return event.content;
+        return '';
+    },
+    extractSiDoneText(event, protocol) {
+        if (!event || typeof event !== 'object') return '';
+
+        if (protocol === 'responses') {
+            if (event.type === 'response.output_text.done' && typeof event.text === 'string') {
+                return event.text;
+            }
+            if (event.type === 'response.completed' && event.response) {
+                return this.extractSiResponseText(event.response, 'responses');
+            }
+            return '';
+        }
+
+        if (protocol === 'anthropic') {
+            if (event.type === 'message_stop' && event.message) {
+                return this.extractSiResponseText(event.message, 'anthropic');
+            }
+            return '';
+        }
+
+        if (protocol === 'gemini') {
+            return this.extractSiResponseText(event, 'gemini');
+        }
+
+        if (protocol === 'ollama') {
+            if (event.message && typeof event.message.content === 'string') return event.message.content;
+            return '';
+        }
+
+        const choice = Array.isArray(event.choices) ? event.choices[0] : null;
+        if (choice && choice.message) return this.extractSiContentValue(choice.message.content);
+        return '';
+    },
+    extractSiResponseText(data, protocol) {
+        if (!data) return '';
+        if (typeof data === 'string') return data;
+
+        if (protocol === 'anthropic') {
+            if (Array.isArray(data.content)) return this.extractSiContentValue(data.content);
+            if (data.error && typeof data.error.message === 'string') return '';
+        }
+
+        if (protocol === 'gemini') {
+            const candidate = Array.isArray(data.candidates) ? data.candidates[0] : null;
+            if (candidate) return this.extractSiGeminiText(candidate.content);
+        }
+
+        if (protocol === 'ollama') {
+            if (data.message && typeof data.message.content === 'string') return data.message.content;
+            if (typeof data.response === 'string') return data.response;
+        }
+
+        if (protocol === 'responses' || (data.output && typeof data.output_text !== 'undefined')) {
+            if (typeof data.output_text === 'string') return data.output_text;
+            if (data.response && typeof data.response.output_text === 'string') return data.response.output_text;
+
+            const output = data.output || (data.response && data.response.output);
+            if (Array.isArray(output)) {
+                const parts = [];
+                output.forEach(item => {
+                    if (!item || !Array.isArray(item.content)) return;
+                    item.content.forEach(part => {
+                        if (part && typeof part.text === 'string') parts.push(part.text);
+                    });
+                });
+                if (parts.length) return parts.join('');
+            }
+        }
+
+        const choice = Array.isArray(data.choices) ? data.choices[0] : null;
+        if (choice) {
+            if (choice.message) return this.extractSiContentValue(choice.message.content);
+            if (typeof choice.text === 'string') return choice.text;
+        }
+
+        if (typeof data.reply === 'string') return data.reply;
+        if (typeof data.content === 'string') return data.content;
+        if (typeof data.message === 'string') return data.message;
+        return '';
+    },
+    extractSiContentValue(value) {
+        if (typeof value === 'string') return value;
+        if (Array.isArray(value)) {
+            return value
+                .map(part => {
+                    if (typeof part === 'string') return part;
+                    if (part && typeof part.text === 'string') return part.text;
+                    return '';
+                })
+                .join('');
+        }
+        return '';
+    },
+    extractSiGeminiText(content) {
+        if (!content || !Array.isArray(content.parts)) return '';
+        return content.parts
+            .map(part => (part && typeof part.text === 'string') ? part.text : '')
+            .join('');
+    }
+};
+
 // ---------- main/Script/core/storage-sync.js ----------
 /**
  * 主页面与侧边栏面板共用的 chrome.storage 同步白名单：只有列表内的键变化时才触发重应用。
@@ -14270,6 +19255,7 @@ const SYNC_KEYS = [
 // [bundled] import { … } from '../proxy.js'
 // [bundled] import { … } from '../storage-sync.js'
 // [bundled] import { … } from '../online-update.js'
+// [bundled] import { … } from './SiAgentMixin.js'
 
 const SettingsMixin = {
     /**
@@ -14347,9 +19333,11 @@ const SettingsMixin = {
         if (op) op.checked = this.settings.ocpPlayerEnabled;
         this.updateHideInfoPopupLabel();
         this.syncStatusBarUI();
+        this.applyTimeWallSettings();
         this.syncWidgetPanelUI();
         this.syncBadgeOpenMethodUI();
         this.syncFocusSearchUI();
+        this.syncSiAccountSummary();
     },
     syncFocusSearchUI() {
         const toggle = document.getElementById('focus-search-toggle');
@@ -14446,6 +19434,10 @@ const SettingsMixin = {
             result.searchHistoryItems = savedSettings.searchHistoryItems.filter(item => typeof item === 'string' && item.trim());
         }
 
+        if (savedSettings.siAgent && typeof savedSettings.siAgent === 'object') {
+            result.siAgent = normalizeSiAgentConfig(savedSettings.siAgent);
+        }
+
         if (savedSettings.engineLocked !== undefined) result.engineLocked = savedSettings.engineLocked;
 
         if (savedSettings.developerMode !== undefined) result.developerMode = savedSettings.developerMode;
@@ -14540,6 +19532,43 @@ const SettingsMixin = {
         }
         if (savedSettings.statusBarEnabled !== undefined) result.statusBarEnabled = savedSettings.statusBarEnabled;
         if (savedSettings.showStatusBarSeconds !== undefined) result.showStatusBarSeconds = savedSettings.showStatusBarSeconds;
+        if (savedSettings.timeWallEnabled !== undefined) result.timeWallEnabled = savedSettings.timeWallEnabled;
+        if (savedSettings.feedEnabled !== undefined) result.feedEnabled = savedSettings.feedEnabled;
+        if (savedSettings.feedEnabledSources && typeof savedSettings.feedEnabledSources === 'object') {
+            // 与默认开关合并：新增平台的默认状态生效，用户已保存的选择优先。
+            result.feedEnabledSources = Object.assign(
+                {},
+                result.feedEnabledSources || {},
+                savedSettings.feedEnabledSources
+            );
+        }
+        if (savedSettings.feedCustomSources && Array.isArray(savedSettings.feedCustomSources)) {
+            result.feedCustomSources = savedSettings.feedCustomSources
+                .filter(item => item && typeof item.url === 'string' && item.url)
+                .slice(0, 20);
+        }
+        if (savedSettings.feedPersonalizedSources && typeof savedSettings.feedPersonalizedSources === 'object') {
+            // 只保留明确开启的平台，避免把旧数据里的多余字段带回来。
+            const personalizedSources = {};
+            Object.keys(savedSettings.feedPersonalizedSources).forEach((id) => {
+                if (savedSettings.feedPersonalizedSources[id] === true) {
+                    personalizedSources[id] = true;
+                }
+            });
+            result.feedPersonalizedSources = personalizedSources;
+        }
+        if (savedSettings.feedSourceOrder && Array.isArray(savedSettings.feedSourceOrder)) {
+            result.feedSourceOrder = savedSettings.feedSourceOrder
+                .filter(id => typeof id === 'string' && id)
+                .slice(0, 40);
+        }
+        if (savedSettings.feedPersonalized !== undefined) result.feedPersonalized = savedSettings.feedPersonalized;
+        if (savedSettings.feedInterest && Array.isArray(savedSettings.feedInterest)) {
+            result.feedInterest = savedSettings.feedInterest.slice(0, 40);
+        }
+        if (savedSettings.feedInterestSources && typeof savedSettings.feedInterestSources === 'object') {
+            result.feedInterestSources = savedSettings.feedInterestSources;
+        }
         if (savedSettings.onlineRollingUpdate !== undefined) result.onlineRollingUpdate = savedSettings.onlineRollingUpdate;
         if (savedSettings.hideNotifications !== undefined) result.hideNotifications = savedSettings.hideNotifications;
         if (savedSettings.shortcutsEnabled !== undefined) result.shortcutsEnabled = savedSettings.shortcutsEnabled;
@@ -14776,6 +19805,8 @@ const SettingsMixin = {
         // 清除上一次的来源标记类。
         modal.classList.remove('badge-source');
         modal.classList.remove('context-source');
+        modal.classList.remove('show');
+        modal.classList.remove('hiding');
 
         // 如果开启了高级视效，给 modal 添加 blur-effect 类。
         if (this.settings.dynamicBlur) {
@@ -14819,7 +19850,7 @@ const SettingsMixin = {
             // 使用 requestAnimationFrame 确保动画在下一帧触发，更加流畅。
             requestAnimationFrame(() => {
                 // 从铭牌打开：在渲染前计算铭牌相对弹窗的实际位置。
-                if (source === 'badge') {
+                if (source === 'badge' && !(this.settings.dynamicBlur && this.settings.enhancedDisplay)) {
                     this.calculateBadgeOrigin(modal);
                 }
                 requestAnimationFrame(() => {
@@ -15076,6 +20107,7 @@ const SettingsMixin = {
         // 侧边栏子视图的数据交换随设置关闭而恢复。
         this.exitSidePanelScope();
         const modal = document.getElementById('settings-modal');
+        if (!modal || (!modal.classList.contains('show') && !modal.classList.contains('hiding'))) return;
         const modalContent = modal.querySelector('.modal-content');
 
         // 关闭前读取设置页的增强显示复选框，同步到 this.settings。
@@ -15104,6 +20136,7 @@ const SettingsMixin = {
                 modal.classList.remove('hiding');
                 modal.classList.remove('blur-effect');
                 modal.classList.remove('badge-source');
+                modal.classList.remove('context-source');
 
                 // 恢复主页面滚动。
                 document.body.style.overflow = '';
@@ -15127,12 +20160,13 @@ const SettingsMixin = {
                 this.updateContextMenuIcons();
 
                 this.refreshFocusSearchState();
-            }, 400); // 等待动画完成，与 CSS 过渡时间匹配
+            }, 320); // 等待动画完成，与增强显示缩短后的关闭过渡匹配
         } else {
             // 直接执行后续操作，无动画。
             // 移除 hiding 类。
             modal.classList.remove('hiding');
             modal.classList.remove('badge-source');
+            modal.classList.remove('context-source');
 
             // 恢复主页面滚动。
             document.body.style.overflow = '';
@@ -15413,6 +20447,7 @@ const SettingsMixin = {
         } else {
             document.body.classList.remove('enhanced-display');
         }
+        safe('syncPointerEdgeLight', this.syncPointerEdgeLight);
 
         if (this.settings.wallpaperScale) {
             document.body.classList.add('wallpaper-scale');
@@ -15422,6 +20457,7 @@ const SettingsMixin = {
 
         this.handlePersistentWallpaperToggle();
         this.applyStatusBarSettings();
+        safe('applyTimeWallSettings', this.applyTimeWallSettings);
         this.applyColorScheme();
 
         // 隐藏铭牌（简洁视觉效果子项）：隐藏主页面底部铭牌。
@@ -18303,7 +23339,7 @@ updateSettingsButtonsPosition () {
     var mobileContainer = document.getElementById('mobile-buttons-container');
     var rightPanelContent = document.querySelector('.right-panel-content');
     if (!mobileContainer || !rightPanelContent) return;
-    if (window.innerWidth < 600) {
+    if (window.innerWidth < 700) {
         if (buttons.parentElement !== mobileContainer) {
             mobileContainer.appendChild(buttons);
         }
@@ -18404,7 +23440,7 @@ renderBookmarkImportDropdown (dropdown, folderSubmenu) {
     optionDedup.innerHTML = '<span style="display:flex;align-items:center;gap:10px;min-width:0"><span class="bookmark-import-option-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span><span>去重</span></span>';
 
     const dedupToggle = document.createElement('label');
-    dedupToggle.className = 'switch bookmark-dedup-switch';
+    dedupToggle.className = 'switch';
     dedupToggle.style.margin = '0';
     dedupToggle.style.flexShrink = '0';
     dedupToggle.style.marginRight = '-5px';
@@ -19793,29 +24829,36 @@ class TasksWidget extends WidgetBase {
 
 // ---------- main/Script/core/widgets/AiAgentWidget.js ----------
 /**
- * AI Agent 小组件：连接本地接口 http://127.0.0.1:{port}。
+ * AI Agent 小组件：复用设置里的 SI 账户，与 /si 面板走同一套 MCP / 纯 API 接入。
  * 交互为消息列表、输入框、流式响应与停止按钮。
  */
 // [bundled] import { … } from './WidgetBase.js'
+// [bundled] import { … } from '../proxy.js'
+// [bundled] import { … } from '../mixins/SiAgentMixin.js'
 
 class AiAgentWidget extends WidgetBase {
     constructor(config) {
         super(config);
         this.type = 'ai-agent';
-        this.port = (this.data && this.data.port) || '';
         this.messages = (this.data && Array.isArray(this.data.messages)) ? this.data.messages : [];
         this.busy = false;
         this.abortController = null;
+        this.cfg = this.resolveConfig();
     }
 
-    get baseUrl() {
-        return this.port ? 'http://127.0.0.1:' + this.port : '';
+    /** 读取全局 SI 账户配置；主页面直接复用实例方法，侧边栏从设置快照归一化。 */
+    resolveConfig() {
+        if (this.ooo && typeof this.ooo.getSiAgentConfig === 'function') {
+            return this.ooo.getSiAgentConfig();
+        }
+        return normalizeSiAgentConfig(this.ooo && this.ooo.settings && this.ooo.settings.siAgent);
     }
 
     buildContent() {
         this.element.classList.add('widget-ai');
+        this.cfg = this.resolveConfig();
 
-        // 头部：标题与连接状态。
+        // 头部：标题与接入方式。
         this.headerEl = document.createElement('div');
         this.headerEl.className = 'widget-ai-header';
         this.headerEl.innerHTML = '<span>SI Agent</span>';
@@ -19824,32 +24867,42 @@ class AiAgentWidget extends WidgetBase {
         this.statusEl.className = 'widget-ai-status';
         this.dotEl = document.createElement('span');
         this.dotEl.className = 'widget-ai-dot';
+        if (this.cfg.mode !== 'mcp') this.dotEl.style.display = 'none';
         this.statusText = document.createElement('span');
-        this.statusText.textContent = '未连接';
+        this.statusText.textContent = this.cfg.mode === 'mcp' ? 'MCP 接入' : '纯 API 调用';
         this.statusEl.appendChild(this.dotEl);
         this.statusEl.appendChild(this.statusText);
         this.headerEl.appendChild(this.statusEl);
 
         this.element.appendChild(this.headerEl);
 
-        // 无配置时显示配置提示。
-        if (!this.port) {
+        if (!this.cfg.baseUrl) {
             this.renderNoConfig();
             return;
         }
 
         this.buildChat();
-        this.checkConnection();
+        if (this.cfg.mode === 'mcp') {
+            this.checkConnection(this.cfg);
+            // 值守状态会变，定期刷新，别让一个过期绿灯骗人。
+            if (!this._statusTimer) {
+                this._statusTimer = this.setIntervalTimer(() => this.checkConnection(this.cfg), 15000);
+            }
+        }
     }
 
     renderNoConfig() {
         const noConfig = document.createElement('div');
         noConfig.className = 'widget-ai-no-config';
-        noConfig.innerHTML = '<span>未配置 SI Agent 端口</span>';
+        noConfig.innerHTML = '<span>未配置 SI 账户</span>';
         const btn = document.createElement('button');
         btn.className = 'widget-ai-no-config-btn';
-        btn.textContent = '去设置端口';
+        btn.textContent = '去设置';
         btn.addEventListener('click', () => {
+            if (this.ooo && typeof this.ooo.openSiAccountSettings === 'function') {
+                this.ooo.openSiAccountSettings();
+                return;
+            }
             if (this.ooo && typeof this.ooo.openWidgetSettings === 'function') {
                 this.ooo.openWidgetSettings(this.id);
             }
@@ -19859,12 +24912,6 @@ class AiAgentWidget extends WidgetBase {
     }
 
     buildChat() {
-        // 端口标签
-        this.portLabel = document.createElement('div');
-        this.portLabel.className = 'widget-ai-port-label';
-        this.portLabel.textContent = '127.0.0.1:' + this.port;
-        this.portLabel.title = this.baseUrl;
-
         // 消息列表
         this.messagesEl = document.createElement('div');
         this.messagesEl.className = 'widget-ai-messages';
@@ -19887,7 +24934,6 @@ class AiAgentWidget extends WidgetBase {
         this.inputRow.appendChild(this.inputEl);
         this.inputRow.appendChild(this.sendBtn);
 
-        this.element.appendChild(this.portLabel);
         this.element.appendChild(this.messagesEl);
         this.element.appendChild(this.inputRow);
 
@@ -19895,7 +24941,13 @@ class AiAgentWidget extends WidgetBase {
         this.messages.forEach(m => this.appendMessage(m.role, m.content, false));
 
         // 事件
-        this.sendBtn.addEventListener('click', () => this.send());
+        this.sendBtn.addEventListener('click', () => {
+            if (this.busy && this.abortController) {
+                this.abortController.abort();
+                return;
+            }
+            this.send();
+        });
         this.inputEl.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') this.send();
         });
@@ -19914,29 +24966,71 @@ class AiAgentWidget extends WidgetBase {
         }
     }
 
-    async checkConnection() {
-        if (!this.baseUrl) return;
+    /**
+     * 刷新接入状态：/health 只要 Hub 活着就返回 200，所以「亮绿灯」必须要求
+     * 有 Agent 正在值守，否则用户看到绿灯却发不出去。
+     */
+    async checkConnection(cfg) {
+        const config = cfg || this.cfg || this.resolveConfig();
+        if (!config || config.mode !== 'mcp' || !config.baseUrl) return;
+        let reachable = false;
+        let serving = [];
         try {
-            const controller = this.trackAbort(new AbortController());
+            const origin = new URL(config.baseUrl).origin;
+            // 状态探测每 15 秒一次，用普通定时器，避免 WidgetBase 的定时器数组无限增长。
+            const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), 3000);
-            const resp = await fetch(this.baseUrl + '/health', { signal: controller.signal });
-            clearTimeout(timeout);
-            if (resp.ok) {
-                this.dotEl.classList.add('online');
-                this.statusText.textContent = '已连接';
-            } else {
-                this.dotEl.classList.remove('online');
-                this.statusText.textContent = '离线';
+            try {
+                const resp = await fetch(origin + '/health', { signal: controller.signal });
+                if (resp.ok) {
+                    reachable = true;
+                    const data = await resp.json().catch(() => null);
+                    const agents = (data && Array.isArray(data.agents)) ? data.agents : [];
+                    serving = agents.filter(a => a.online && a.waiting).map(a => a.name);
+                }
+            } finally {
+                clearTimeout(timeout);
             }
         } catch (e) {
-            this.dotEl.classList.remove('online');
-            this.statusText.textContent = '离线';
+            reachable = false;
+        }
+
+        if (this.dotEl) this.dotEl.classList.toggle('online', serving.length > 0);
+        if (this.statusText) {
+            if (!reachable) {
+                this.statusText.textContent = 'MCP 接入 · 未连接';
+                this.statusText.title = '连不上本地中枢：请先运行 node hub/server.js';
+            } else if (serving.length > 0) {
+                this.statusText.textContent = 'MCP 接入 · 值守中';
+                this.statusText.title = '正在值守：' + serving.join('、');
+            } else {
+                this.statusText.textContent = 'MCP 接入 · 无值守';
+                this.statusText.title = '中枢在运行，但没有 Agent 值守：在 Agent 工具里说「连接 OOO，开始值守」';
+            }
+        }
+    }
+
+    async siFetch(url, options) {
+        try {
+            return await fetch(url, options);
+        } catch (err) {
+            if (err.name === 'AbortError') throw err;
+            if (typeof ProxyManager !== 'undefined' && ProxyManager.isProxyEnabled()) {
+                return await ProxyManager.proxiedFetch(url, options);
+            }
+            throw err;
         }
     }
 
     async send() {
         const text = this.inputEl.value.trim();
-        if (!text || this.busy || !this.baseUrl) return;
+        if (!text || this.busy) return;
+
+        const cfg = this.resolveConfig();
+        if (!cfg.baseUrl) {
+            this.renderNoConfig();
+            return;
+        }
 
         this.inputEl.value = '';
         this.appendMessage('user', text);
@@ -19960,6 +25054,7 @@ class AiAgentWidget extends WidgetBase {
         aiMsg.appendChild(cursor);
 
         let fullText = '';
+        let requestUrl = '';
         const self = this;
 
         const finish = (save = true) => {
@@ -19976,47 +25071,40 @@ class AiAgentWidget extends WidgetBase {
         };
 
         try {
-            // messages 已包含刚加入的用户消息，直接传递。
-            const payload = {
-                messages: this.messages
+            const request = SiAgentMixin.buildSiRequest(cfg, this.messages);
+            const sendOptions = {
+                method: 'POST',
+                headers: request.headers,
+                body: JSON.stringify(request.body),
+                signal: this.abortController.signal
             };
 
-            const resp = await this.fetchAPI(this.baseUrl + '/chat', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-                signal: this.abortController.signal
-            });
-
+            requestUrl = request.url;
+            let resp = await this.siFetch(requestUrl, sendOptions);
+            if ((resp.status === 404 || resp.status === 405) && request.fallbackUrl) {
+                requestUrl = request.fallbackUrl;
+                resp = await this.siFetch(requestUrl, sendOptions);
+            }
             if (!resp.ok) {
-                throw new Error('HTTP ' + resp.status);
+                const detail = await resp.text().catch(() => '');
+                throw new Error(SiAgentMixin.describeSiHttpError(resp.status, detail));
             }
 
-            // 尝试流式读取；失败则回退整段 JSON。
-            try {
-                const reader = resp.body.getReader();
-                const decoder = new TextDecoder('utf-8');
-                let buffer = '';
-                while (true) {
-                    const { done, value } = await reader.read();
-                    if (done) break;
-                    buffer += decoder.decode(value, { stream: true });
-                    // 简单增量处理：按新增长度追加。
-                    const newLen = buffer.length;
-                    if (newLen > fullText.length) {
-                        fullText = buffer.slice(0, newLen);
-                        aiMsg.textContent = fullText;
-                        if (cursor.parentNode) aiMsg.appendChild(cursor);
-                        self.messagesEl.scrollTop = self.messagesEl.scrollHeight;
-                    }
-                }
-            } catch (streamErr) {
-                // 非流式响应：整段 JSON { reply: "..." }。
-                const data = JSON.parse(await resp.text());
-                fullText = data.reply || data.content || data.message || JSON.stringify(data);
-                aiMsg.textContent = fullText;
+            const serving = SiAgentMixin.readSiServingAgent(resp);
+            if (serving && this.statusText && cfg.mode === 'mcp') {
+                this.statusText.textContent = 'MCP 接入 · ' + serving;
+                this.statusText.title = '这条由 ' + serving + ' 回答';
             }
 
+            fullText = await SiAgentMixin.consumeSiResponse(resp, cfg.protocol, (partial) => {
+                fullText = partial;
+                aiMsg.textContent = partial;
+                aiMsg.appendChild(cursor);
+                self.messagesEl.scrollTop = self.messagesEl.scrollHeight;
+            });
+            if (!fullText.trim()) throw new Error('服务未返回内容');
+
+            aiMsg.textContent = fullText;
             finish(true);
         } catch (err) {
             if (err.name === 'AbortError') {
@@ -20028,7 +25116,7 @@ class AiAgentWidget extends WidgetBase {
                 finish(false);
             } else {
                 aiMsg.classList.add('error');
-                aiMsg.textContent = '连接失败：' + err.message;
+                aiMsg.textContent = '请求失败：' + SiAgentMixin.describeSiError(err, requestUrl, cfg);
                 finish(false);
             }
         }
@@ -21311,7 +26399,11 @@ getWidgetSubtitle (widget) {
     const data = widget.data || {};
     switch (widget.type) {
         case 'weather': return data.city ? '城市：' + data.city : '默认城市：南昌';
-        case 'ai-agent': return data.port ? '端口：' + data.port : '未配置端口';
+        case 'ai-agent': {
+            const cfg = typeof this.getSiAgentConfig === 'function' ? this.getSiAgentConfig() : null;
+            if (!cfg || !cfg.baseUrl) return '未配置 SI 账户';
+            return cfg.mode === 'mcp' ? 'MCP 接入' : '纯 API 调用';
+        }
         case 'email': return data.apiUrl ? 'API：' + data.apiUrl : (data.provider || 'gmail');
         case 'tasks': {
             const n = Array.isArray(data.items) ? data.items.length : 0;
@@ -21620,36 +26712,24 @@ showWidgetConfigForm (listContainer, widget, presetType) {
     }
 
     if (type === 'ai-agent') {
-        const portRow = document.createElement('div');
-        portRow.className = 'widget-add-form-row';
-        const portLabel = document.createElement('label');
-        portLabel.textContent = '端口号';
-        portRow.appendChild(portLabel);
+        const cfg = typeof self.getSiAgentConfig === 'function' ? self.getSiAgentConfig() : { mode: 'mcp' };
+        const accountRow = document.createElement('div');
+        accountRow.className = 'widget-add-form-row';
+        const accountLabel = document.createElement('label');
+        accountLabel.textContent = 'SI 账户';
+        accountRow.appendChild(accountLabel);
         const inputWrap = document.createElement('div');
         inputWrap.className = 'widget-input-row';
-        const portInput = document.createElement('input');
-        portInput.type = 'number';
-        portInput.min = '1';
-        portInput.max = '65535';
-        portInput.placeholder = '如：8899';
-        portInput.value = data.port || '';
-        inputWrap.appendChild(portInput);
-        const testBtn = document.createElement('button');
-        testBtn.className = 'widget-input-btn';
-        testBtn.innerHTML = '<span class="material-icons" style="font-size:15px">speed</span>测试';
-        testBtn.addEventListener('click', () => {
-            const port = portInput.value.trim();
-            if (!port) { portInput.value = '端口号'; return; }
-            self.showNotification('正在测试 127.0.0.1:' + port + '…');
+        const settingsBtn = document.createElement('button');
+        settingsBtn.className = 'widget-input-btn';
+        settingsBtn.innerHTML = '<span class="material-icons" style="font-size:15px">tune</span>'
+            + (cfg.mode === 'mcp' ? 'MCP 接入' : '纯 API 调用');
+        settingsBtn.addEventListener('click', () => {
+            self.openSiAccountSettings();
         });
-        inputWrap.appendChild(testBtn);
-        portRow.appendChild(inputWrap);
-        const hint = document.createElement('div');
-        hint.className = 'widget-add-form-hint';
-        hint.textContent = 'SI Agent 服务地址为 127.0.0.1:' + (data.port || '端口号') + '，需本地已运行对应服务';
-        portRow.appendChild(hint);
-        form.appendChild(portRow);
-        extraFields.port = portInput;
+        inputWrap.appendChild(settingsBtn);
+        accountRow.appendChild(inputWrap);
+        form.appendChild(accountRow);
     }
 
     if (type === 'email') {
@@ -21868,14 +26948,6 @@ showWidgetConfigForm (listContainer, widget, presetType) {
 
         if (extraFields.city) {
             newData.city = extraFields.city.value.trim() || '南昌';
-        }
-        if (extraFields.port) {
-            const port = extraFields.port.value.trim();
-            if (port && (!/^\d+$/.test(port) || +port < 1 || +port > 65535)) {
-                self.showNotification('端口号无效（1-65535）');
-                return;
-            }
-            newData.port = port;
         }
         if (extraFields.provider) {
             newData.provider = extraFields.provider.value;
@@ -22249,9 +27321,12 @@ const InteractionMixin = {
 // [bundled] import { … } from './mixins/ResetMixin.js'
 // [bundled] import { … } from './mixins/AssetsMixin.js'
 // [bundled] import { … } from './mixins/WallpaperMixin.js'
+// [bundled] import { … } from './mixins/TimeWallMixin.js'
+// [bundled] import { … } from './mixins/FeedMixin.js'
 // [bundled] import { … } from './mixins/QuickLinksMixin.js'
 // [bundled] import { … } from './mixins/SearchMixin.js'
 // [bundled] import { … } from './mixins/TranslateMixin.js'
+// [bundled] import { … } from './mixins/SiAgentMixin.js'
 // [bundled] import { … } from './mixins/SettingsMixin.js'
 // [bundled] import { … } from './mixins/SidePanelBridgeMixin.js'
 // [bundled] import { … } from './mixins/RightPanelMixin.js'
@@ -22275,9 +27350,12 @@ const MIXINS = [
     ResetMixin,
     AssetsMixin,
     WallpaperMixin,
+    TimeWallMixin,
+    FeedMixin,
     QuickLinksMixin,
     SearchMixin,
     TranslateMixin,
+    SiAgentMixin,
     SettingsMixin,
     SidePanelBridgeMixin,
     RightPanelMixin,

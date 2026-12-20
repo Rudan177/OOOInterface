@@ -24,12 +24,49 @@
 
 <body>
 
-    <div id="status-bar" class="status-bar" aria-live="polite"></div>
+    <div id="status-bar" class="status-bar" aria-live="polite">
+        <span class="status-bar-date"></span>
+        <span class="status-bar-time"></span>
+    </div>
     <div id="status-bar-blur" class="status-bar-blur"></div>
 
     <!-- 当前壁纸的格式角标（HDR / 实况照片），内容由 updateWallpaperFormatCorner() 填。
          必须是 body 的直接子元素：position: fixed 一旦被带 transform/filter 的祖先包住就退化。 -->
     <div id="wallpaper-format-corner" class="wallpaper-format-corner"></div>
+
+    <!-- 信息流：覆盖在壁纸之上的聚合面板，内容由 FeedMixin 拉取并渲染。 -->
+    <div id="feed-view" class="feed-view" aria-hidden="true">
+        <div class="feed-pull-hint" id="feed-pull-hint" aria-hidden="true">
+            <span class="material-icons">keyboard_arrow_up</span>
+            <span id="feed-pull-hint-label">继续滑动返回</span>
+        </div>
+        <div class="feed-shell">
+            <header class="feed-header">
+                <div class="feed-heading">
+                    <span class="material-icons feed-heading-icon">dynamic_feed</span>
+                    <div class="feed-heading-text">
+                        <h2 class="feed-title">信息流</h2>
+                        <p class="feed-subtitle">实时热点与资讯</p>
+                    </div>
+                </div>
+                <div class="feed-actions">
+                    <span class="feed-updated" id="feed-updated"></span>
+                    <button type="button" class="feed-icon-btn" id="feed-refresh" title="刷新" aria-label="刷新">
+                        <span class="material-icons">refresh</span>
+                    </button>
+                    <button type="button" class="feed-icon-btn" id="feed-close" title="返回时间墙" aria-label="返回时间墙">
+                        <span class="material-icons">close</span>
+                    </button>
+                </div>
+            </header>
+            <nav class="feed-tabs" id="feed-tabs" role="tablist" aria-label="信息流来源"></nav>
+            <div class="feed-body">
+                <div class="feed-scroll" id="feed-scroll">
+                    <div class="feed-list" id="feed-list" aria-live="polite"></div>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <div class="container">
 
@@ -43,7 +80,8 @@
 
         <div class="search-section">
             <div class="search-container">
-                <div class="search-icon">
+                <div class="search-icon" id="search-icon" role="button" tabindex="0" title="展开指令列表"
+                    aria-label="展开指令列表" aria-expanded="false">
                     <svg focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
                         <path
                             d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z">
@@ -125,6 +163,37 @@
                     <div class="info-divider"></div>
                     <button class="info-close-btn">&times;</button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SI Agent 访问：/si 指令的对话与流式应答面板 -->
+    <div id="si-agent-panel" class="si-agent-panel" aria-hidden="true">
+        <div class="si-agent-card" role="dialog" aria-modal="true" aria-label="SI Agent">
+            <div class="si-agent-header">
+                <span class="material-icons si-agent-icon">smart_toy</span>
+                <div class="si-agent-heading">
+                    <span class="si-agent-title">SI Agent</span>
+                    <span class="si-agent-meta" id="si-agent-meta"></span>
+                </div>
+                <button type="button" id="si-agent-export" class="si-agent-tool" aria-label="导出聊天记录" title="导出聊天记录">
+                    <span class="material-icons">download</span>
+                </button>
+                <button type="button" id="si-agent-clear" class="si-agent-tool" aria-label="清空聊天记录" title="清空聊天记录">
+                    <span class="material-icons">delete_outline</span>
+                </button>
+                <button type="button" id="si-agent-close" class="si-agent-close" aria-label="关闭">
+                    <span class="material-icons">close</span>
+                </button>
+            </div>
+            <div class="si-agent-body" id="si-agent-body"></div>
+            <div class="si-agent-status" id="si-agent-status"></div>
+            <div class="si-agent-composer">
+                <input type="text" id="si-agent-input" class="si-agent-input" placeholder="继续追问…"
+                    autocomplete="off">
+                <button type="button" id="si-agent-send" class="si-agent-send" aria-label="发送" title="发送">
+                    <span class="material-icons">arrow_upward</span>
+                </button>
             </div>
         </div>
     </div>
@@ -314,6 +383,14 @@
                             </div>
                         </div>
 
+                        <div class="setting-group" id="si-account-group">
+                            <label>SI 账户设置:</label>
+                            <div class="custom-select">
+                                <div class="select-selected select-drill" id="si-account-selected">未配置</div>
+                                <div class="select-items select-hide" id="si-account-items"></div>
+                            </div>
+                        </div>
+
                         <div class="setting-group">
                             <label for="context-menu-style">右键菜单样式:</label>
                             <div class="custom-select">
@@ -412,6 +489,25 @@
                                     <input type="checkbox" id="wallpaper-scale-toggle">
                                     <span class="slider"></span>
                                 </label>
+                            </div>
+                        </div>
+
+                        <!-- 时间墙：壁纸模式下继续上滑显示大时钟；主开关关闭时上滑仍停在壁纸模式。 -->
+                        <div class="setting-group">
+                            <div class="switch-label">
+                                <span class="setting-label">时间墙</span>
+                                <label class="switch">
+                                    <input type="checkbox" id="time-wall-toggle">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <!-- 信息流：时间墙开启后才可配置；关闭时上滑只停在时间墙。 -->
+                        <div class="setting-group" id="feed-toggle-group" style="padding-left: 20px; display: none;">
+                            <label>信息流:</label>
+                            <div class="custom-select">
+                                <div class="select-selected select-drill" id="feed-settings-drill">管理信息流</div>
+                                <div class="select-items select-hide"></div>
                             </div>
                         </div>
 

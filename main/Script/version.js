@@ -1,8 +1,8 @@
-const VERSION = "5.3:34-RS260";
+const VERSION = "5.4:35-RS270";
 const PACKAGE_ID = "0xB9c4E5DCAC4201bf";
 const PACKAGE_FLAG = "Release";
-const PRODUCT_NAME = "OOOInterface 34";
-const RELEASE_DATE = "2026年11月22日";
+const PRODUCT_NAME = "OOOInterface LTS 5.4 (35)";
+const RELEASE_DATE = "2026年12月20日";
 const LICENSE_ID = "ABCD-26W08A";
 const COPYRIGHT = "© 2026 ByRUDAN 保留所有权利";
 
