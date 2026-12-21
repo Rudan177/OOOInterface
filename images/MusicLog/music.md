@@ -99,3 +99,4 @@
 | 20261219 | 人生列车 Life Train | 哔哩哔哩拜年纪 / 秋葵AKIAOI | 234s | 1 | Official |
 | 20261220 | 我的角色 | 宴宁 / 鹿喑kana | 200s | 1 | Contribute |
 | 20261221 | 如愿所成 Comme il vous plaira | HOYO-MiX | 114s | 1 | Official |
+| 20261222 | 镜的绮想 | 洛天依Official | 260s | 1 | Contribute |
