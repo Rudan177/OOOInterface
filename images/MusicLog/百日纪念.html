@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="intro-lock">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#4ac9a8">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08120f">
+<meta name="description" content="OOOInterface Concert Play 百日纪念 —— 一百个朝暮，一天一首，以声为笺。">
+<title>百日纪念 · OOOInterface Concert Play</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%233e63c6'/%3E%3Cpath d='M9.5 16.2V8.1a1 1 0 0 1 .76-.97l4.2-1.05a1 1 0 0 1 1.24.97v7.45' fill='none' stroke='%23fff' stroke-width='1.7' stroke-linecap='round'/%3E%3Ccircle cx='8.2' cy='16.4' r='1.9' fill='%23fff'/%3E%3Ccircle cx='14.4' cy='14.7' r='1.9' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+    :root {
+        color-scheme: light dark;
+        --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong",
+            "AR PL UMing CN", "SimSun", "Times New Roman", serif;
+        --serif-black: "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC",
+            "Songti SC", "STSong", "AR PL UMing CN", "SimSun", serif;
+        --bg: #dcebe4;
+        --panel: #f4f9f6;
+        --text: #102a24;
+        --text-soft: #24453c;
+        --text-muted: #5f7d72;
+        --accent: #2f6f5e;
+        --rule: rgba(16, 42, 36, .16);
+        --panel-edge: rgba(16, 42, 36, .12);
+        --progress-a: #2f6f5e;
+        --progress-b: rgba(47, 111, 94, .25);
+    }
+
+    @media (prefers-color-scheme: dark) {
+        :root {
+            --bg: #0a1210;
+            --panel: #111c19;
+            --text: #e6efe9;
+            --text-soft: #c2d6cd;
+            --text-muted: #869f94;
+            --accent: #86c9b3;
+            --rule: rgba(230, 239, 233, .14);
+            --panel-edge: rgba(230, 239, 233, .1);
+            --progress-a: #86c9b3;
+            --progress-b: rgba(134, 201, 179, .22);
+        }
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; scrollbar-gutter: stable; }
+
+    html.intro-lock { overflow: hidden; }
+
+    body {
+        margin: 0;
+        min-height: 100vh;
+        color: var(--text);
+        font-family: var(--serif);
+        background: var(--bg);
+        -webkit-font-smoothing: antialiased;
+        -webkit-tap-highlight-color: transparent;
+        text-rendering: optimizeLegibility;
+        overflow-x: clip;
+    }
+
+    /* 顶部阅读进度 */
+    .progress {
+        position: fixed;
+        inset: 0 0 auto 0;
+        height: 3px;
+        z-index: 20;
+        background: transparent;
+        pointer-events: none;
+    }
+
+    .progress-bar {
+        height: 100%;
+        width: 100%;
+        transform-origin: 0 50%;
+        transform: scaleX(0);
+        background: var(--progress-a);
+    }
+
+    /* ---------- 全屏进场舞台（参考 34 / 35）：大字逐字滑入，用户自己上滑触发整屏模糊过渡 ---------- */
+    .intro {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        display: grid;
+        place-items: center;
+        background: var(--bg);
+        overflow: hidden;
+        transition:
+            transform .95s cubic-bezier(0.22, 1, 0.36, 1),
+            opacity .55s cubic-bezier(0.33, 0, 0.4, 1) .16s,
+            filter .8s cubic-bezier(0.33, 0, 0.2, 1);
+        will-change: transform, opacity, filter;
+    }
+
+    .intro.is-leaving {
+        transform: translate3d(0, -2%, 0) scale(.86);
+        opacity: 0;
+        filter: blur(18px);
+        pointer-events: none;
+        transition:
+            transform 1.05s cubic-bezier(0.22, 1, 0.36, 1),
+            opacity .8s cubic-bezier(0.33, 0, 0.4, 1) .18s,
+            filter 1s cubic-bezier(0.33, 0, 0.2, 1);
+    }
+
+    /* 大字飞向正文标题的共享元素克隆：从舞台原尺寸连续缩小到正文标题尺寸 */
+    .title-ghost {
+        position: fixed !important;
+        margin: 0 !important;
+        z-index: 60;
+        pointer-events: none;
+        transform-origin: 0 0;
+        will-change: transform;
+    }
+
+    .intro[hidden] { display: none; }
+
+    .intro-inner {
+        text-align: center;
+        padding: 24px;
+        animation: introSceneIn 1.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+        will-change: transform, opacity, filter;
+    }
+
+    @keyframes introSceneIn {
+        from { opacity: 0; transform: scale(1.035); filter: blur(22px); }
+        to { opacity: 1; transform: none; filter: blur(0); }
+    }
+
+    .intro-kicker {
+        margin: 0 0 clamp(14px, 2.4vw, 24px);
+        font-size: clamp(11px, 1.4vw, 13px);
+        font-weight: 600;
+        letter-spacing: .34em;
+        text-transform: uppercase;
+        color: var(--accent);
+        opacity: 0;
+        animation: riseIn .9s cubic-bezier(0.22, 1, 0.36, 1) .08s both;
+    }
+
+    .intro-title {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: var(--serif-black);
+        font-size: clamp(56px, 15vw, 132px);
+        font-weight: 900;
+        letter-spacing: .18em;
+        text-indent: .18em;
+        line-height: 1.22;
+        color: var(--text);
+    }
+
+    .intro-title .i-char {
+        display: inline-block;
+        opacity: 0;
+        animation: introCharIn 1.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+        animation-delay: calc(.16s + var(--i, 0) * .1s);
+    }
+
+    @keyframes introCharIn {
+        from { opacity: 0; transform: translate3d(0, 64px, 0) scale(.86); filter: blur(22px); }
+        to { opacity: 1; transform: none; filter: none; }
+    }
+
+    .intro-line {
+        width: 0;
+        height: 1px;
+        margin: clamp(24px, 4vw, 36px) auto 0;
+        background: var(--accent);
+        animation: introLine .95s cubic-bezier(0.22, 1, 0.36, 1) .56s both;
+    }
+
+    @keyframes introLine {
+        to { width: min(280px, 56vw); }
+    }
+
+    .intro-sub {
+        margin: clamp(18px, 3vw, 26px) 0 0;
+        font-size: clamp(12px, 1.6vw, 14px);
+        letter-spacing: .18em;
+        color: var(--text-muted);
+        font-variant-numeric: tabular-nums;
+        opacity: 0;
+        animation: riseIn .9s cubic-bezier(0.22, 1, 0.36, 1) .62s both;
+    }
+
+    .intro-hint {
+        margin: clamp(46px, 9vh, 92px) 0 0;
+        font-size: 12.5px;
+        letter-spacing: .22em;
+        color: var(--text-muted);
+        opacity: 0;
+        animation: hintIn .9s cubic-bezier(0.22, 1, 0.36, 1) 1.05s both;
+    }
+
+    .intro-hint::after {
+        content: "";
+        display: block;
+        width: 6px;
+        height: 6px;
+        margin: 14px auto 0;
+        border-radius: 50%;
+        background: var(--accent);
+        animation: hintPulse 1.6s ease-in-out infinite;
+    }
+
+    @keyframes hintIn {
+        from { opacity: 0; transform: translate3d(0, 10px, 0); filter: blur(6px); }
+        to { opacity: 1; transform: none; filter: none; }
+    }
+
+    @keyframes hintPulse {
+        0%, 100% { transform: scale(.7); opacity: .35; }
+        50% { transform: scale(1.25); opacity: .9; }
+    }
+
+    .page {
+        position: relative;
+        z-index: 2;
+        width: min(780px, 100%);
+        margin: 0 auto;
+        padding: clamp(28px, 6vw, 76px) clamp(16px, 4vw, 32px) clamp(48px, 8vw, 100px);
+        opacity: 0;
+        filter: blur(12px);
+        will-change: opacity, filter;
+    }
+
+    body.is-entered .page {
+        animation: pageFocus 1.05s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    @keyframes pageFocus {
+        from { opacity: 0; filter: blur(12px); }
+        to { opacity: 1; filter: blur(0); }
+    }
+
+    /* 正文始终固定在最终位置，等大字舞台缩小淡出时自然露出，避免二次位移 */
+    .paper,
+    .kicker,
+    .title .t-char,
+    .dates,
+    .ornament,
+    .foot,
+    .content .poem-line,
+    .content .reveal {
+        animation: none !important;
+        opacity: 1 !important;
+        transform: none !important;
+        filter: none !important;
+    }
+
+    /* 平面卡片：纯色块 + 圆角 + 细描边，无模糊、无阴影、无立体层次 */
+    .paper {
+        position: relative;
+        padding: clamp(30px, 6vw, 68px) clamp(22px, 6vw, 68px) clamp(34px, 5vw, 56px);
+        border-radius: 28px;
+        background: var(--panel);
+        border: 1px solid var(--panel-edge);
+        animation: cardIn 1.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    @keyframes cardIn {
+        from { opacity: 0; transform: translate3d(0, 18px, 0); filter: blur(12px); }
+        to { opacity: 1; transform: none; filter: none; }
+    }
+
+    /* ---------- 进场动效：标题 / 诗句逐行从雾里浮出 ---------- */
+    .hero {
+        text-align: center;
+        padding-bottom: clamp(22px, 4vw, 36px);
+    }
+
+    .kicker {
+        margin: 0 0 16px;
+        font-family: var(--serif);
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: .3em;
+        text-transform: uppercase;
+        color: var(--accent);
+        animation: riseIn .9s cubic-bezier(0.22, 1, 0.36, 1) .08s both;
+    }
+
+    .title {
+        margin: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: var(--serif-black);
+        font-size: clamp(36px, 8vw, 56px);
+        font-weight: 900;
+        letter-spacing: .18em;
+        text-indent: .18em;
+        line-height: 1.22;
+        color: var(--text);
+    }
+
+    /* 参考 34/35 的大字进场：逐字从雾里滑上来，再开始播放纪念曲 */
+    .title .t-char {
+        display: inline-block;
+        opacity: 0;
+        animation: charIn 1s cubic-bezier(0.22, 1, 0.36, 1) both;
+        animation-delay: calc(.18s + var(--i, 0) * .1s);
+    }
+
+    @keyframes charIn {
+        from { opacity: 0; transform: translate3d(0, 38px, 0) scale(.9); filter: blur(16px); }
+        to { opacity: 1; transform: none; filter: none; }
+    }
+
+    .dates {
+        margin: 18px 0 0;
+        font-family: var(--serif);
+        font-size: 13px;
+        letter-spacing: .16em;
+        color: var(--text-muted);
+        font-variant-numeric: tabular-nums;
+        animation: riseIn .9s cubic-bezier(0.22, 1, 0.36, 1) .48s both;
+    }
+
+    .ornament {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        margin: 24px auto 0;
+        animation: riseIn .9s cubic-bezier(0.22, 1, 0.36, 1) .36s both;
+    }
+
+    .ornament::before,
+    .ornament::after {
+        content: "";
+        width: 64px;
+        height: 1px;
+        background: linear-gradient(90deg, transparent, var(--rule));
+    }
+
+    .ornament::after { transform: scaleX(-1); }
+
+    .ornament svg { width: 18px; height: 18px; fill: var(--accent); }
+
+    @keyframes riseIn {
+        from { opacity: 0; transform: translate3d(0, 12px, 0); filter: blur(8px); }
+        to { opacity: 1; transform: none; filter: none; }
+    }
+
+    /* 正文排版 */
+    .content {
+        font-family: var(--serif);
+        font-size: clamp(15.5px, 2.4vw, 17px);
+        line-height: 2.05;
+        color: var(--text-soft);
+    }
+
+    .content > :first-child { margin-top: 0; }
+
+    .content .poem {
+        margin: 0 0 clamp(30px, 5vw, 48px);
+        text-align: center;
+        color: var(--text);
+        font-size: clamp(17px, 3vw, 20px);
+        font-weight: 500;
+        line-height: 2.25;
+        letter-spacing: .24em;
+        text-indent: .24em;
+    }
+
+    .content .poem-line {
+        display: block;
+        opacity: 0;
+        animation: lineIn .9s cubic-bezier(0.22, 1, 0.36, 1) both;
+        animation-delay: calc(.55s + var(--i, 0) * .075s);
+    }
+
+    .content .poem-line:first-child { animation-delay: .35s; }
+
+    @keyframes lineIn {
+        from { opacity: 0; transform: translate3d(0, 14px, 0) scale(.985); filter: blur(10px); }
+        to { opacity: 1; transform: none; filter: none; }
+    }
+
+    .content p {
+        margin: 0 0 1.35em;
+        text-align: justify;
+        text-wrap: pretty;
+    }
+
+    .content blockquote {
+        margin: 0 0 1.4em;
+        padding-left: 18px;
+        border-left: 3px solid color-mix(in oklab, var(--accent) 55%, transparent);
+        color: var(--text);
+        font-weight: 600;
+    }
+
+    .content h2,
+    .content h3 {
+        margin: 1.8em 0 .8em;
+        font-size: 1.05em;
+        letter-spacing: .08em;
+        color: var(--text);
+    }
+
+    .content hr {
+        width: 42%;
+        height: 1px;
+        margin: clamp(34px, 5vw, 48px) auto clamp(22px, 3vw, 30px);
+        border: 0;
+        background: linear-gradient(90deg, transparent, var(--rule), transparent);
+    }
+
+    .content .closing {
+        margin-top: 1.6em;
+        text-align: center;
+        font-size: 1.08em;
+        font-weight: 600;
+        letter-spacing: .12em;
+        color: var(--text);
+    }
+
+    .content .sign {
+        margin: .4em 0 0;
+        text-align: center;
+        font-family: var(--serif);
+        font-size: 12.5px;
+        letter-spacing: .14em;
+        color: var(--accent);
+    }
+
+    /* 滚动进入视口时逐段浮出 */
+    .content .reveal {
+        opacity: 0;
+        transform: translate3d(0, 22px, 0);
+        filter: blur(10px);
+    }
+
+    .content .reveal.is-in {
+        animation: proseIn .85s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    @keyframes proseIn {
+        from { opacity: 0; transform: translate3d(0, 22px, 0); filter: blur(10px); }
+        to { opacity: 1; transform: none; filter: none; }
+    }
+
+    .status {
+        margin: 36px 0;
+        text-align: center;
+        font-size: 14px;
+        color: var(--text-muted);
+    }
+
+    .foot {
+        margin-top: 30px;
+        text-align: center;
+        font-family: var(--serif);
+        font-size: 12.5px;
+        letter-spacing: .14em;
+        color: var(--text-muted);
+        animation: riseIn .9s cubic-bezier(0.22, 1, 0.36, 1) .7s both;
+    }
+
+    .foot a {
+        color: inherit;
+        text-decoration: none;
+        border-bottom: 1px solid transparent;
+        transition: border-color .2s, color .2s;
+    }
+
+    .foot a:hover { color: var(--accent); border-color: currentColor; }
+
+    .err {
+        text-align: center;
+        color: var(--text-soft);
+    }
+
+    .err button {
+        margin-top: 10px;
+        min-height: 40px;
+        padding: 0 22px;
+        border: 0;
+        border-radius: 999px;
+        background: var(--accent);
+        color: var(--panel);
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    @media (max-width: 600px) {
+        .paper { border-radius: 24px; }
+        .title { letter-spacing: .12em; text-indent: .12em; }
+        .content .poem { letter-spacing: .16em; text-indent: .16em; }
+        .foot { font-size: 11.5px; letter-spacing: .1em; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        html { scroll-behavior: auto; }
+        .paper,
+        .kicker,
+        .title .t-char,
+        .dates,
+        .ornament,
+        .foot,
+        .intro,
+        .intro-inner,
+        .page,
+        .intro-kicker,
+        .intro-title .i-char,
+        .intro-line,
+        .intro-sub,
+        .intro-hint,
+        .intro-hint::after,
+        .content .poem-line,
+        .content .reveal,
+        .content .reveal.is-in,
+        .page,
+        body.is-entered .page {
+            animation: none !important;
+        }
+        .content .poem-line,
+        .content .reveal {
+            opacity: 1;
+            transform: none;
+            filter: none;
+        }
+    }
+</style>
+</head>
+<body>
+<div class="progress" aria-hidden="true"><div class="progress-bar" id="progressBar"></div></div>
+
+<!-- 进入舞台：大字逐字滑入，用户自己上滑，整屏随滚动丝滑退出并露出正文 -->
+<div class="intro" id="intro" aria-hidden="true">
+    <div class="intro-inner">
+            <p class="intro-kicker">OOOInterface Concert Play</p>
+            <div class="intro-title">
+                <span class="i-char" style="--i:0">百</span><span class="i-char" style="--i:1">日</span><span class="i-char" style="--i:2">纪</span><span class="i-char" style="--i:3">念</span>
+            </div>
+            <div class="intro-line"></div>
+            <p class="intro-sub">2026.09.13 — 2026.12.22 · 100 DAYS</p>
+        <p class="intro-hint" id="introHint">点击任意处 · 开启并播放</p>
+    </div>
+</div>
+
+<main class="page">
+    <article class="paper">
+        <header class="hero">
+            <p class="kicker">OOOInterface Concert Play</p>
+            <h1 class="title" aria-label="百日纪念"><span class="t-char" style="--i:0" aria-hidden="true">百</span><span class="t-char" style="--i:1" aria-hidden="true">日</span><span class="t-char" style="--i:2" aria-hidden="true">纪</span><span class="t-char" style="--i:3" aria-hidden="true">念</span></h1>
+            <p class="dates">2026.09.13 — 2026.12.22 · 100 DAYS</p>
+            <div class="ornament" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 2l2.35 6.75L21 9.27l-5.2 4.4 1.7 6.68L12 16.7l-5.5 3.65 1.7-6.68L3 9.27l6.65-.52L12 2z"/></svg>
+            </div>
+        </header>
+        <div class="content" id="content">
+            <p class="status">正在展开这一页……</p>
+        </div>
+    </article>
+    <p class="foot">OOOInterface Concert Play · 百日纪念</p>
+</main>
+
+<!-- 纪念曲：走相对路径，不显示播放器界面，进场结束后自动播放 -->
+<audio id="trackAudio" preload="auto" src="mp3/%E9%95%9C%E7%9A%84%E7%BB%AE%E6%83%B3%20-%20%E6%B4%9B%E5%A4%A9%E4%BE%9DOfficial.mp3"></audio>
+
+<!-- 离线 / 直接打开本地文件时的兜底正文；在线时始终读取同目录最新的 百日纪念.md -->
+<script type="text/plain" id="fallbackMd"># 百日纪念
+
+暮天收色，远风停响  
+星子初明，尘嚣渐往  
+闲庭留白，以待清唱  
+轻怀静候，乐自远方  
+蝶掠平芜，雁过川江  
+溪声漫远，云影悠长  
+朝暮百迭，曲汇成章  
+一念相和，声赴心疆
+
+热烈庆祝 OOOInterface Concert Play，迎来百日之约。一百个日夜，各样旋律缓缓赶来。有蝶翼轻扬，清溪映着春雨，风捎来信，人在星河里静静飘荡；有曲声裹着终局的怅然，有浪涛般雄浑的咏唱，花苞慢慢舒展，寒雪伴着剑声落下。藏着轻声的许诺，也藏着不肯停下的吟唱，长夜被歌声点亮，落雪封存往事，音符载着星光去往远方。一天一首，以声为笺，把那些细碎的感受串成一路。百首曲子落下，这段乐章走到厚重的一节，我们还会顺着风声，继续遇见好听的歌。
+
+从第一声蝶鸣开始，我们跟着曲调走过很多地方。在溪水边停下，等春雨落下，看飞鸟飞向远处；听过宏大的篇章，也听过轻声自语，触到幻想的边界。这里没有固定的风格，婉转、激昂、沉静、鲜活，都可以安放。每一次挑歌，只是一次简单的邀约，不必热闹，只希望刚好有一段旋律，接住你当下的心情。
+
+一百个朝暮，说长不长。每一段曲子，都陪过某个时刻的你：傍晚歇着的时候，赶路的时候，或是心里闷闷、找不到话讲的时候。单独的音符本来很孤单，有人愿意静下心听，才慢慢有了呼应。谢谢愿意留下来听的人，是你们，让这份日复一日的坚持有意义。
+
+百日不是停下的地方，是新一拍的开始。就像乐谱上那个记号，代表从头再来。往后依旧按时赴约，慢慢收集那些动人的声响，在一首首曲子里，和你继续往前走。
+
+愿曲声常在，相逢不晚。
+
+---
+
+OOOInterface Concert Play · 百日纪念</script>
+
+<script>
+(() => {
+    'use strict';
+
+    const content = document.getElementById('content');
+
+    function renderMarkdown(md) {
+        const frag = document.createDocumentFragment();
+        const blocks = String(md).replace(/\r\n/g, '\n').split(/\n{2,}/).map((s) => s.trim()).filter(Boolean);
+        let skippedTitle = false;
+        let poemDone = false;
+        for (const block of blocks) {
+            if (block === '---' || block === '***') {
+                const hr = document.createElement('hr');
+                hr.className = 'reveal';
+                frag.appendChild(hr);
+                continue;
+            }
+            const heading = block.match(/^(#{1,6})\s+(.+)$/);
+            if (heading) {
+                if (heading[1].length === 1 && !skippedTitle) { skippedTitle = true; continue; }
+                const h = document.createElement(heading[1].length <= 2 ? 'h2' : 'h3');
+                h.textContent = heading[2];
+                h.className = 'reveal';
+                frag.appendChild(h);
+                continue;
+            }
+            if (block.startsWith('>')) {
+                const q = document.createElement('blockquote');
+                q.textContent = block.replace(/^>\s?/gm, '');
+                q.className = 'reveal';
+                frag.appendChild(q);
+                continue;
+            }
+            const lines = block.split('\n').map((s) => s.trim()).filter(Boolean);
+            const p = document.createElement('p');
+            if (lines.length > 1 && !poemDone && lines.every((l) => l.length <= 24)) {
+                poemDone = true;
+                p.className = 'poem';
+                lines.forEach((line, i) => {
+                    const span = document.createElement('span');
+                    span.className = 'poem-line';
+                    span.style.setProperty('--i', String(i));
+                    span.textContent = line;
+                    p.appendChild(span);
+                });
+            } else {
+                const text = lines.join(' ');
+                if (/^OOOInterface Concert Play\s*·/.test(text)) p.className = 'sign reveal';
+                else if (/^愿/.test(text) && text.length <= 16) p.className = 'closing reveal';
+                else p.className = 'reveal';
+                p.textContent = text;
+            }
+            frag.appendChild(p);
+        }
+        return frag;
+    }
+
+    let revealObserver = null;
+    function setupReveal() {
+        const items = [...content.querySelectorAll('.reveal')];
+        if (!('IntersectionObserver' in window) ||
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            items.forEach((el) => el.classList.add('is-in'));
+            return;
+        }
+        if (!revealObserver) {
+            revealObserver = new IntersectionObserver((entries) => {
+                for (const entry of entries) {
+                    if (!entry.isIntersecting) continue;
+                    entry.target.classList.add('is-in');
+                    revealObserver.unobserve(entry.target);
+                }
+            }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+        }
+        items.forEach((el) => revealObserver.observe(el));
+    }
+
+    async function load() {
+        try {
+            const res = await fetch('./' + encodeURIComponent('百日纪念.md') + '?v=' + Date.now(), { cache: 'no-store' });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const md = await res.text();
+            if (!md.trim()) throw new Error('empty');
+            content.replaceChildren(renderMarkdown(md));
+        } catch (_) {
+            // 在线读取失败时回退到内嵌正文；本地 file:// 打开也能正常阅读
+            const fallback = document.getElementById('fallbackMd');
+            content.replaceChildren(renderMarkdown(fallback ? fallback.textContent : ''));
+        }
+        setupReveal();
+    }
+
+    // 顶部阅读进度
+    const bar = document.getElementById('progressBar');
+    function updateProgress() {
+        const max = document.documentElement.scrollHeight - window.innerHeight;
+        const ratio = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 1;
+        bar.style.transform = `scaleX(${ratio})`;
+    }
+    window.addEventListener('scroll', updateProgress, { passive: true });
+    window.addEventListener('resize', updateProgress);
+
+    // ---------- 纪念曲 + 手动上滑进场：无播放器界面，但接入浏览器/系统媒体控件 ----------
+    const intro = document.getElementById('intro');
+    const trackAudio = document.getElementById('trackAudio');
+
+    // Media Session：浏览器媒体面板 / 锁屏 / 通知栏可显示曲目、封面并控制播放
+    function initMediaSession() {
+        if (!('mediaSession' in navigator)) return;
+        try {
+            navigator.mediaSession.metadata = new MediaMetadata({
+                title: '镜的绮想',
+                artist: '洛天依Official',
+                album: '万华依绘',
+                artwork: [
+                    { src: './' + encodeURIComponent('镜的绮想-cover.jpg'), sizes: '512x512', type: 'image/jpeg' },
+                ],
+            });
+            navigator.mediaSession.setActionHandler('play', () => { trackAudio.play().catch(() => {}); });
+            navigator.mediaSession.setActionHandler('pause', () => trackAudio.pause());
+            navigator.mediaSession.setActionHandler('seekbackward', (d) => {
+                trackAudio.currentTime = Math.max(0, trackAudio.currentTime - ((d && d.seekOffset) || 10));
+            });
+            navigator.mediaSession.setActionHandler('seekforward', (d) => {
+                trackAudio.currentTime = Math.min(trackAudio.duration || Infinity, trackAudio.currentTime + ((d && d.seekOffset) || 10));
+            });
+            navigator.mediaSession.setActionHandler('seekto', (d) => {
+                if (d && typeof d.seekTime === 'number') trackAudio.currentTime = d.seekTime;
+            });
+        } catch (_) { /* 忽略 */ }
+    }
+    initMediaSession();
+
+    let lastPosUpdate = 0;
+    function updateMediaPosition(force) {
+        if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+        const now = Date.now();
+        if (!force && now - lastPosUpdate < 1000) return;
+        lastPosUpdate = now;
+        if (!Number.isFinite(trackAudio.duration) || trackAudio.duration <= 0) return;
+        try {
+            navigator.mediaSession.setPositionState({
+                duration: trackAudio.duration,
+                playbackRate: trackAudio.playbackRate || 1,
+                position: Math.min(trackAudio.currentTime, trackAudio.duration),
+            });
+        } catch (_) { /* 忽略 */ }
+    }
+    trackAudio.addEventListener('play', () => {
+        if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+        updateMediaPosition(true);
+    });
+    trackAudio.addEventListener('pause', () => {
+        if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+    });
+    trackAudio.addEventListener('loadedmetadata', () => updateMediaPosition(true));
+    trackAudio.addEventListener('timeupdate', () => updateMediaPosition(false));
+
+    let entered = false;
+    let entering = false;
+    const introHint = document.getElementById('introHint');
+
+    // 只支持点击：点击任意处时直接在该手势里播放，成功后才开始缩小过渡
+    function requestEnter() {
+        if (entered || entering) return;
+        if (!trackAudio.paused) {
+            beginTransition();
+            return;
+        }
+        entering = true;
+        let p;
+        try {
+            p = trackAudio.play();
+        } catch (_) {
+            entering = false;
+            if (introHint) introHint.textContent = '点击任意处 · 开启并播放';
+            return;
+        }
+        const ok = () => {
+            entering = false;
+            beginTransition();
+        };
+        const fail = () => {
+            entering = false;
+            if (introHint) introHint.textContent = '点击任意处 · 开启并播放';
+        };
+        if (p && typeof p.then === 'function') p.then(ok, fail);
+        else ok();
+    }
+
+    function unionRects(nodes) {
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+        for (const n of nodes) {
+            const r = n.getBoundingClientRect();
+            if (r.width === 0 && r.height === 0) continue;
+            left = Math.min(left, r.left);
+            top = Math.min(top, r.top);
+            right = Math.max(right, r.right);
+            bottom = Math.max(bottom, r.bottom);
+        }
+        if (!Number.isFinite(left)) return null;
+        return { left, top, width: right - left, height: bottom - top };
+    }
+
+    function beginTransition() {
+        if (entered) return;
+        entered = true;
+
+        // 共享元素：舞台上的大「百日纪念」连续缩小并落到正文标题的位置
+        const bigTitle = intro.querySelector('.intro-title');
+        const pageTitle = document.querySelector('.page .hero .title');
+        let ghost = null;
+        if (bigTitle && pageTitle) {
+            const box = bigTitle.getBoundingClientRect();
+            const from = unionRects(bigTitle.querySelectorAll('.i-char'));
+            pageTitle.style.visibility = 'hidden';
+            const to = unionRects(pageTitle.querySelectorAll('.t-char'));
+            if (from && to && from.width > 0 && to.width > 0) {
+                ghost = bigTitle.cloneNode(true);
+                ghost.classList.add('title-ghost');
+                ghost.querySelectorAll('.i-char').forEach((c) => {
+                    c.style.animation = 'none';
+                    c.style.opacity = '1';
+                    c.style.transform = 'none';
+                    c.style.filter = 'none';
+                });
+                Object.assign(ghost.style, {
+                    left: box.left + 'px',
+                    top: box.top + 'px',
+                    width: box.width + 'px',
+                    height: box.height + 'px',
+                    transformOrigin: `${from.left - box.left}px ${from.top - box.top}px`,
+                    transition: 'transform 1.05s cubic-bezier(0.22, 1, 0.36, 1)',
+                });
+                document.body.appendChild(ghost);
+                bigTitle.style.visibility = 'hidden';
+                void ghost.offsetWidth;
+                const scale = to.width / from.width;
+                const dx = to.left - from.left;
+                const dy = to.top + (to.height - from.height * scale) / 2 - from.top;
+                ghost.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`;
+                setTimeout(() => {
+                    ghost.remove();
+                    pageTitle.style.visibility = '';
+                }, 1060);
+            } else {
+                pageTitle.style.visibility = '';
+            }
+        } else {
+            pageTitle.style.visibility = '';
+        }
+
+        intro.classList.add('is-leaving');
+        setTimeout(() => document.body.classList.add('is-entered'), 130);
+        setTimeout(() => {
+            intro.hidden = true;
+            document.documentElement.classList.remove('intro-lock');
+            updateProgress();
+        }, 1120);
+    }
+
+    // 只支持点击：其它手势一律不触发
+    function onClick() {
+        requestEnter();
+    }
+    intro.addEventListener('click', onClick);
+
+    load().then(updateProgress);
+    setTimeout(tryPlay, 1500);
+})();
+</script>
+</body>
+</html>
