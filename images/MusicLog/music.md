@@ -100,3 +100,4 @@
 | 20261220 | 我的角色 | 宴宁 / 鹿喑kana | 200s | 1 | Contribute |
 | 20261221 | 如愿所成 Comme il vous plaira | HOYO-MiX | 114s | 1 | Official |
 | 20261222 | 镜的绮想 | 洛天依Official | 260s | 1 | Contribute |
+| 20261223 | 水仙十字安眠曲 A Narcissus Lullaby | HOYO-MiX | 124s | 1 | Official |
