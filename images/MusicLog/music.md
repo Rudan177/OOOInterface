@@ -101,3 +101,4 @@
 | 20261221 | 如愿所成 Comme il vous plaira | HOYO-MiX | 114s | 1 | Official |
 | 20261222 | 镜的绮想 | 洛天依Official | 260s | 1 | Contribute |
 | 20261223 | 水仙十字安眠曲 A Narcissus Lullaby | HOYO-MiX | 124s | 1 | Official |
+| 20261224 | Jingle Bells | Children's Christmas Favorites | 142s | 1 | Official |
