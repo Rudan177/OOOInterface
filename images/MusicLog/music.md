@@ -102,3 +102,4 @@
 | 20261222 | 镜的绮想 | 洛天依Official | 260s | 1 | Contribute |
 | 20261223 | 水仙十字安眠曲 A Narcissus Lullaby | HOYO-MiX | 124s | 1 | Official |
 | 20261224 | Jingle Bells | Children's Christmas Favorites | 142s | 1 | Official |
+| 20261225 | 煦风染细浪 Mellow Alize | HOYO-MiX | 89s | 1 | Official |
