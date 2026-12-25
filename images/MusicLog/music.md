@@ -103,3 +103,4 @@
 | 20261223 | 水仙十字安眠曲 A Narcissus Lullaby | HOYO-MiX | 124s | 1 | Official |
 | 20261224 | Jingle Bells | Children's Christmas Favorites | 142s | 1 | Official |
 | 20261225 | 煦风染细浪 Mellow Alize | HOYO-MiX | 89s | 1 | Official |
+| 20261226 | 月巷 | 星葵77 / 乐正绫 | 230s | 1 | Contribute |
