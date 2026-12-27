@@ -1,5 +1,5 @@
 /**
- * 本地项目目录读写：通过 File System Access API 保存项目根目录句柄，并将导入资源、userfile.json 与 config.json 写入磁盘。
+ * 本地项目目录读写：通过 File System Access API 保存项目根目录句柄，并将导入资源与合并后的 config.json 写入磁盘。
  * 写入统一排队，避免连续设置变更时多次写入交叉覆盖同一文件。
  */
 
@@ -135,7 +135,7 @@ export async function requestDirectoryPermission(handle, mode = 'readwrite') {
 }
 
 /**
- * 解析项目目录结构：根目录 file 下保存 config.json 与 userfile.json，页面资源写入 main 下的 images、fonts、Themes。
+ * 解析项目目录结构：根目录 file 下保存合并后的 config.json，页面资源写入 main 下的 images、fonts、Themes。
  * @returns {Promise<{root: FileSystemDirectoryHandle, contentRoot: FileSystemDirectoryHandle}|null>}
  */
 export async function resolveProjectLayout(dirHandle) {
@@ -182,23 +182,47 @@ export function serializeJson(data) {
     return JSON.stringify(data, null, 2) + '\n';
 }
 
-export async function writeProjectUserFile(rootHandle, data) {
-    return writeFileToDirectory(rootHandle, 'file/userfile.json', serializeJson(data));
+export async function readFileFromDirectory(dirHandle, relativePath) {
+    const parts = String(relativePath).split('/').filter(Boolean);
+    const fileName = parts.pop();
+    let dir = dirHandle;
+    for (const part of parts) {
+        dir = await dir.getDirectoryHandle(part);
+    }
+    const fileHandle = await dir.getFileHandle(fileName);
+    const file = await fileHandle.getFile();
+    return file.text();
 }
 
-export async function writeProjectConfig(rootHandle, settings) {
-    return writeFileToDirectory(rootHandle, 'file/config.json', serializeJson(settings));
+export async function writeProjectConfig(rootHandle, data) {
+    return writeFileToDirectory(rootHandle, 'file/config.json', serializeJson(data));
 }
 
 /**
- * 设置保存时回写 config.json；未授权目录时静默跳过，不阻塞设置主流程。
+ * 设置保存时回写合并后的 config.json；未授权目录时静默跳过，不阻塞设置主流程。
+ * @param {object} settings 当前完整设置
+ * @param {string[]} [themes] 主题清单；未传入时保留现有 config.json 中的 themes，避免侧边栏覆盖主题列表
  */
-export async function writeLocalConfig(settings) {
+export async function writeLocalConfig(settings, themes) {
     try {
         const handle = await loadStoredProjectHandle();
         if (!handle) return false;
         if (!(await hasDirectoryPermission(handle))) return false;
-        await writeProjectConfig(handle, settings);
+        let themeList = Array.isArray(themes) ? themes.slice() : null;
+        if (!themeList) {
+            try {
+                const raw = await readFileFromDirectory(handle, 'file/config.json');
+                const existing = JSON.parse(raw);
+                if (existing && Array.isArray(existing.themes)) {
+                    themeList = existing.themes.slice();
+                }
+            } catch (e) {
+                // 配置文件不存在或损坏时退回默认主题清单。
+            }
+        }
+        if (!themeList) themeList = DEFAULT_THEME_FILES.slice();
+        const payload = Object.assign({}, settings, { themes: themeList });
+        await writeProjectConfig(handle, payload);
         return true;
     } catch (e) {
         console.warn('写入 config.json 失败:', e);

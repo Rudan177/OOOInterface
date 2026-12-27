@@ -6,14 +6,19 @@
 export const ResetMixin = {
     async resetToDefaults() {
         const previousSettings = JSON.parse(JSON.stringify(this.settings));
+        const previousThemeFiles = this.getThemeFileList();
         this.settings = JSON.parse(JSON.stringify(this.defaultSettings));
+        this.builtinThemeFiles = ['default.js', 'LTS5.3.js', 'classic.js', 'lty.js', 'isolation.js'];
+        if (this.userFileData) {
+            this.userFileData.themes = this.builtinThemeFiles.slice();
+        }
         this.userChangedLogo = false;
         this.applySettings();
         this.saveUserFile();
         this.saveSettings();
 
         // 同时重置本地目录授权、引导记录和之前导入的本地资源文件。
-        await this.resetLocalProject({ removeAssets: true, previousSettings });
+        await this.resetLocalProject({ removeAssets: true, previousSettings, previousThemeFiles });
 
         // 重置欢迎界面状态。
         localStorage.removeItem('hasVisited');

@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：bd34200963885107    模块数：54
+// 源码指纹：2fd953aef84aa272    模块数：54
 // 入口：main/Script/core/main.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -949,10 +949,10 @@ class OOOInterface {
         // 主题系统状态
         this.themes = {};           // { key: themeObject }
         this.themeOverrides = null; // { logo, font, wallpaper } 当前主题的覆盖配置
-        this.builtinThemeKeys = new Set(); // userfile.json 中登记的内置主题 key
+        this.builtinThemeKeys = new Set(); // 出厂内置主题 key
         this.localProjectHandle = null; // 已授权的本地项目根目录句柄
         this.localProjectLayout = null; // { root, contentRoot } 目录结构
-        this.userFileData = null; // file/userfile.json 的当前快照
+        this.userFileData = null; // 主题清单与导入数据的当前快照
         this.builtinThemeFiles = []; // 内置主题文件名列表
 
         this.init();
@@ -1441,15 +1441,15 @@ class OOOInterface {
                 window.open('file/file.html', '_blank');
             });
         }
-        document.getElementById('export-settings-btn').addEventListener('click', () => this.exportSettingsAsMarkdown());
+        document.getElementById('export-settings-btn').addEventListener('click', () => this.exportSettingsAsConfig());
         document.getElementById('import-settings-btn').addEventListener('click', () => {
             const input = document.createElement('input');
             input.type = 'file';
-            input.accept = '.md,text/markdown';
+            input.accept = '.json,application/json';
             input.addEventListener('change', () => {
                 const file = input.files && input.files[0];
                 if (!file) return;
-                this.importSettingsFromMarkdown(file);
+                this.importSettingsFromConfig(file);
             });
             input.click();
         });
@@ -5746,7 +5746,7 @@ const CustomSelectMixin = {
 
 // ---------- main/Script/core/local-files.js ----------
 /**
- * 本地项目目录读写：通过 File System Access API 保存项目根目录句柄，并将导入资源、userfile.json 与 config.json 写入磁盘。
+ * 本地项目目录读写：通过 File System Access API 保存项目根目录句柄，并将导入资源与合并后的 config.json 写入磁盘。
  * 写入统一排队，避免连续设置变更时多次写入交叉覆盖同一文件。
  */
 
@@ -5882,7 +5882,7 @@ async function requestDirectoryPermission(handle, mode = 'readwrite') {
 }
 
 /**
- * 解析项目目录结构：根目录 file 下保存 config.json 与 userfile.json，页面资源写入 main 下的 images、fonts、Themes。
+ * 解析项目目录结构：根目录 file 下保存合并后的 config.json，页面资源写入 main 下的 images、fonts、Themes。
  * @returns {Promise<{root: FileSystemDirectoryHandle, contentRoot: FileSystemDirectoryHandle}|null>}
  */
 async function resolveProjectLayout(dirHandle) {
@@ -5929,23 +5929,47 @@ function serializeJson(data) {
     return JSON.stringify(data, null, 2) + '\n';
 }
 
-async function writeProjectUserFile(rootHandle, data) {
-    return writeFileToDirectory(rootHandle, 'file/userfile.json', serializeJson(data));
+async function readFileFromDirectory(dirHandle, relativePath) {
+    const parts = String(relativePath).split('/').filter(Boolean);
+    const fileName = parts.pop();
+    let dir = dirHandle;
+    for (const part of parts) {
+        dir = await dir.getDirectoryHandle(part);
+    }
+    const fileHandle = await dir.getFileHandle(fileName);
+    const file = await fileHandle.getFile();
+    return file.text();
 }
 
-async function writeProjectConfig(rootHandle, settings) {
-    return writeFileToDirectory(rootHandle, 'file/config.json', serializeJson(settings));
+async function writeProjectConfig(rootHandle, data) {
+    return writeFileToDirectory(rootHandle, 'file/config.json', serializeJson(data));
 }
 
 /**
- * 设置保存时回写 config.json；未授权目录时静默跳过，不阻塞设置主流程。
+ * 设置保存时回写合并后的 config.json；未授权目录时静默跳过，不阻塞设置主流程。
+ * @param {object} settings 当前完整设置
+ * @param {string[]} [themes] 主题清单；未传入时保留现有 config.json 中的 themes，避免侧边栏覆盖主题列表
  */
-async function writeLocalConfig(settings) {
+async function writeLocalConfig(settings, themes) {
     try {
         const handle = await loadStoredProjectHandle();
         if (!handle) return false;
         if (!(await hasDirectoryPermission(handle))) return false;
-        await writeProjectConfig(handle, settings);
+        let themeList = Array.isArray(themes) ? themes.slice() : null;
+        if (!themeList) {
+            try {
+                const raw = await readFileFromDirectory(handle, 'file/config.json');
+                const existing = JSON.parse(raw);
+                if (existing && Array.isArray(existing.themes)) {
+                    themeList = existing.themes.slice();
+                }
+            } catch (e) {
+                // 配置文件不存在或损坏时退回默认主题清单。
+            }
+        }
+        if (!themeList) themeList = DEFAULT_THEME_FILES.slice();
+        const payload = Object.assign({}, settings, { themes: themeList });
+        await writeProjectConfig(handle, payload);
         return true;
     } catch (e) {
         console.warn('写入 config.json 失败:', e);
@@ -6214,7 +6238,7 @@ const ThemeMixin = {
                 return;
             }
 
-            // 文件导入主题直接记录到 userfile.json 的 themes 清单，customThemes 只留给自行创建的主题。
+            // 文件导入主题直接记录到 config.json 的 themes 清单，customThemes 只留给自行创建的主题。
             const themeList = (this.userFileData && Array.isArray(this.userFileData.themes))
                 ? this.userFileData.themes
                 : (this.builtinThemeFiles || []);
@@ -6625,13 +6649,13 @@ const ThemeMixin = {
 // ---------- main/Script/core/mixins/LocalFilesMixin.js ----------
 /**
  * 本地文件存储：选择项目根目录，把导入的 Logo、壁纸、字体、主题实时写入 main 下对应目录，
- * 并维护根目录 file 下的 userfile.json 与 config.json。
+ * 并维护根目录 file 下合并后的 config.json（设置与导入清单统一保存）。
  * 由 main.js 通过 Object.assign 挂载到 OOOInterface.prototype。
  */
 
 // [bundled] import { … } from '../local-files.js'
 
-const USER_FILE_URL = new URL('../file/userfile.json', document.baseURI).href;
+const LEGACY_USER_FILE_URL = new URL('../file/userfile.json', document.baseURI).href;
 const CONFIG_FILE_URL = new URL('../file/config.json', document.baseURI).href;
 
 function normalizeUserFile(data) {
@@ -6681,22 +6705,47 @@ const LocalFilesMixin = {
             }
         }
 
-        let userFile = normalizeUserFile(null);
+        let configData = null;
         try {
-            const response = await fetch(USER_FILE_URL, { cache: 'no-store' });
+            const response = await fetch(CONFIG_FILE_URL, { cache: 'no-store' });
             if (response.ok) {
-                userFile = normalizeUserFile(await response.json());
+                configData = await response.json();
             }
         } catch (e) {
-            console.warn('userfile.json 加载失败，使用默认主题清单:', e);
+            configData = null;
+        }
+        let legacyData = null;
+        try {
+            const response = await fetch(LEGACY_USER_FILE_URL, { cache: 'no-store' });
+            if (response.ok) {
+                legacyData = await response.json();
+            }
+        } catch (e) {
+            legacyData = null;
+        }
+
+        let userFile = normalizeUserFile(legacyData);
+        if (configData && typeof configData === 'object' && Array.isArray(configData.themes) && configData.themes.length) {
+            userFile = normalizeUserFile({
+                version: 1,
+                themes: configData.themes,
+                customThemes: Array.isArray(configData.customThemes) ? configData.customThemes : userFile.customThemes,
+                customLogos: Array.isArray(configData.customLogos) ? configData.customLogos : userFile.customLogos,
+                customFonts: Array.isArray(configData.customFonts) ? configData.customFonts : userFile.customFonts,
+                customWallpapers: Array.isArray(configData.customWallpapers) ? configData.customWallpapers : userFile.customWallpapers
+            });
         }
         this.userFileData = userFile;
         this.builtinThemeFiles = userFile.themes.slice();
         await this.mergeUserFileEntries(userFile);
-        // 启动时若本地目录已授权，立即回写配置和 userfile.json，同步旧版主题分类迁移结果。
+        // 启动时若本地目录已授权，立即回写合并后的 config.json，并清理旧版 userfile.json。
         if (this.localProjectLayout && this.localProjectHandle) {
-            await writeLocalConfig(this.settings);
-            await this.saveUserFile();
+            await writeLocalConfig(this.settings, this.getThemeFileList());
+            try {
+                await removeFileFromDirectory(this.localProjectLayout.root, 'file/userfile.json');
+            } catch (e) {
+                // 旧文件不存在时忽略。
+            }
         }
         this._localFilesInitialized = true;
     },
@@ -6798,38 +6847,36 @@ const LocalFilesMixin = {
             return null;
         }
     },
-    buildUserFileSnapshot() {
-        const themes = (this.builtinThemeFiles && this.builtinThemeFiles.length)
-            ? this.builtinThemeFiles.slice()
-            : (this.userFileData && this.userFileData.themes ? this.userFileData.themes.slice() : DEFAULT_THEME_FILES.slice());
-        const cloneList = (list) => (Array.isArray(list) ? JSON.parse(JSON.stringify(list)) : []);
-        return {
-            version: 1,
-            themes,
-            customThemes: cloneList(this.settings.customThemes),
-            customLogos: cloneList(this.settings.customLogos),
-            customFonts: cloneList(this.settings.customFonts),
-            customWallpapers: cloneList(this.settings.customWallpapers)
-        };
-    },
-    async saveUserFile() {
-        const snapshot = this.buildUserFileSnapshot();
-        this.userFileData = snapshot;
-        try {
-            let handle = this.localProjectHandle;
-            if (!handle) handle = await loadStoredProjectHandle();
-            if (!handle) return false;
-            if (!(await hasDirectoryPermission(handle))) return false;
-            await writeProjectUserFile(handle, snapshot);
-            return true;
-        } catch (e) {
-            console.warn('写入 userfile.json 失败:', e);
-            return false;
+    getThemeFileList() {
+        if (this.builtinThemeFiles && this.builtinThemeFiles.length) {
+            return this.builtinThemeFiles.slice();
         }
+        if (this.userFileData && Array.isArray(this.userFileData.themes) && this.userFileData.themes.length) {
+            return this.userFileData.themes.slice();
+        }
+        return DEFAULT_THEME_FILES.slice();
+    },
+    /**
+     * 合并后的 config.json 快照：全部个性化设置 + themes 主题清单。
+     */
+    buildConfigSnapshot(settings) {
+        const source = settings || this.settings;
+        return Object.assign({}, source, {
+            userChangedLogo: this.userChangedLogo,
+            themes: this.getThemeFileList()
+        });
+    },
+    // 兼容原有调用点：导入/删除资源后统一写入合并后的 config.json。
+    async saveUserFile() {
+        const themes = this.getThemeFileList();
+        if (this.userFileData) {
+            this.userFileData.themes = themes.slice();
+        }
+        return writeLocalConfig(this.settings, themes);
     },
     saveLocalConfig(settings) {
         // 不依赖当前页面内存中的句柄：目录可能在数据页面刚授权，按 storage 中的句柄实时回写。
-        return writeLocalConfig(settings);
+        return writeLocalConfig(settings, this.getThemeFileList());
     },
     async openProjectDirectory(forcePicker) {
         const picker = getDirectoryPicker();
@@ -6982,7 +7029,7 @@ const LocalFilesMixin = {
                         this.localProjectHandle = handle;
                         this.localProjectLayout = layout;
                         setCachedProjectHandle(handle);
-                        await writeLocalConfig(this.settings);
+                        await writeLocalConfig(this.settings, this.getThemeFileList());
                     }
                 }
             });
@@ -7008,6 +7055,12 @@ const LocalFilesMixin = {
         if (permitted && layout && options.removeAssets) {
             const source = previousSettings || this.settings;
             const files = [];
+            const previousThemeFiles = Array.isArray(options.previousThemeFiles) ? options.previousThemeFiles : [];
+            previousThemeFiles.forEach(name => {
+                if (name && !DEFAULT_THEME_FILES.includes(name)) {
+                    files.push(`Themes/${name}`);
+                }
+            });
             (source.customLogos || []).forEach(logo => {
                 if (logo && logo.file) files.push(logo.file);
                 if (logo && logo.darkFile) files.push(logo.darkFile);
@@ -7032,18 +7085,18 @@ const LocalFilesMixin = {
 
         if (permitted && layout && options.resetFiles) {
             try {
-                const themes = (this.builtinThemeFiles && this.builtinThemeFiles.length)
-                    ? this.builtinThemeFiles.slice()
-                    : DEFAULT_THEME_FILES.slice();
-                await writeProjectUserFile(layout.root, {
-                    version: 1,
-                    themes,
+                await writeProjectConfig(layout.root, {
+                    themes: DEFAULT_THEME_FILES.slice(),
                     customThemes: [],
                     customLogos: [],
                     customFonts: [],
                     customWallpapers: []
                 });
-                await writeFileToDirectory(layout.root, 'file/config.json', '{}\n');
+                try {
+                    await removeFileFromDirectory(layout.root, 'file/userfile.json');
+                } catch (e) {
+                    // 旧文件不存在时忽略。
+                }
             } catch (e) {
                 console.warn('重置本地数据文件失败:', e);
             }
@@ -8408,14 +8461,19 @@ const InfoPopupToggleMixin = {
 const ResetMixin = {
     async resetToDefaults() {
         const previousSettings = JSON.parse(JSON.stringify(this.settings));
+        const previousThemeFiles = this.getThemeFileList();
         this.settings = JSON.parse(JSON.stringify(this.defaultSettings));
+        this.builtinThemeFiles = ['default.js', 'LTS5.3.js', 'classic.js', 'lty.js', 'isolation.js'];
+        if (this.userFileData) {
+            this.userFileData.themes = this.builtinThemeFiles.slice();
+        }
         this.userChangedLogo = false;
         this.applySettings();
         this.saveUserFile();
         this.saveSettings();
 
         // 同时重置本地目录授权、引导记录和之前导入的本地资源文件。
-        await this.resetLocalProject({ removeAssets: true, previousSettings });
+        await this.resetLocalProject({ removeAssets: true, previousSettings, previousThemeFiles });
 
         // 重置欢迎界面状态。
         localStorage.removeItem('hasVisited');
@@ -28003,75 +28061,65 @@ importWidgets (text, listContainer) {
 
 // ---------- main/Script/core/mixins/ImportExportMixin.js ----------
 /**
- * 配置的导入导出：以 Markdown 文件承载 JSON 配置，供备份与恢复使用。
+ * 配置的导入导出：直接读写与 file/config.json 完全一致的合并配置（全部个性化设置 + themes 清单）。
  * 由 main.js 通过 Object.assign 挂载到 OOOInterface.prototype。
  */
 
 const ImportExportMixin = {
-exportSettingsAsMarkdown () {
-    const version = (typeof VERSION !== 'undefined') ? VERSION : 'unknown';
-    const now = new Date();
-    const timeStr = now.toLocaleString('zh-CN', { hour12: false });
-    const timestamp = now.toISOString();
-
-    const json = JSON.stringify(this.settings, null, 2);
-    const md = [
-        '# OOOInterface 配置备份',
-        '',
-        '- 导出时间：' + timeStr,
-        '- ISO 时间戳：' + timestamp,
-        '- 版本：' + version,
-        '',
-        '```json',
-        json,
-        '```'
-    ].join('\n');
-
-    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'OOOInterface-Settings-' + timestamp.replace(/[:T]/g, '-').slice(0, 19) + '.md';
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => {
-        URL.revokeObjectURL(url);
-        if (a.parentNode) a.parentNode.removeChild(a);
-    }, 0);
-    this.showNotification('配置已导出为 Markdown');
-},
-importSettingsFromMarkdown (file) {
-    const self = this;
-    if (!file || !file.name.toLowerCase().endsWith('.md')) {
-        this.showNotification('请选择 .md 文件');
-        return;
-    }
-    const reader = new FileReader();
-    reader.onload = function () {
-        try {
-            const text = reader.result;
-            // 提取 ```json ... ``` 代码块。
-            const match = text.match(/```(?:json)?\s*\n([\s\S]*?)\n\s*```/);
-            if (!match) throw new Error('未找到 ```json 代码块，文件格式不正确');
-            const settings = JSON.parse(match[1].trim());
-            if (!settings || typeof settings !== 'object') throw new Error('JSON 解析失败，根节点不是对象');
-
-            // 写入并立即保存。
-            self.settings = settings;
-            self.saveUserFile();
-            self.saveSettings();
-            self.applySettings();
-            self.showNotification('配置导入成功，已刷新页面');
-        } catch (e) {
-            self.showNotification('导入失败：' + (e.message || '未知错误'));
-            console.error('[importSettingsFromMarkdown]', e);
+    exportSettingsAsConfig() {
+        const config = this.buildConfigSnapshot(this.settings);
+        const blob = new Blob([JSON.stringify(config, null, 2) + '\n'], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'config.json';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+            URL.revokeObjectURL(url);
+            if (a.parentNode) a.parentNode.removeChild(a);
+        }, 0);
+        this.showNotification('config.json 已导出');
+    },
+    async importSettingsFromConfig(file) {
+        if (!file || !file.name.toLowerCase().endsWith('.json')) {
+            this.showNotification('请选择 .json 文件');
+            return;
         }
-    };
-    reader.onerror = function () {
-        self.showNotification('文件读取失败');
-    };
-    reader.readAsText(file);
-},
+        try {
+            const text = await file.text();
+            const data = JSON.parse(text);
+            if (!data || typeof data !== 'object' || Array.isArray(data)) {
+                throw new Error('JSON 根节点不是对象');
+            }
+            const settingsData = Object.assign({}, data);
+            const themes = Array.isArray(data.themes)
+                ? data.themes.filter(name => typeof name === 'string' && name)
+                : null;
+            delete settingsData.themes;
+
+            this.settings = this.mergeSettings(settingsData);
+            if (themes && themes.length) {
+                this.builtinThemeFiles = themes.slice();
+                if (this.userFileData) {
+                    this.userFileData.themes = themes.slice();
+                }
+            }
+
+            await this.loadCustomFonts();
+            await this.loadThemes();
+            this.updateCustomFontsList();
+            this.updateCustomWallpapersList();
+            this.updateCustomLogosList();
+            this.applySettings();
+            this.saveSettings();
+            this.updateSettingsUI();
+            this.showNotification('config.json 导入成功');
+        } catch (e) {
+            this.showNotification('导入失败：' + (e.message || '未知错误'));
+            console.error('[importSettingsFromConfig]', e);
+        }
+    },
 };
 
 // ---------- main/Script/core/mixins/SystemInfoMixin.js ----------

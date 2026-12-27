@@ -1,5 +1,5 @@
 /**
- * 本地数据页面：读取 file/config.json 与 file/userfile.json 预览，并管理与主页面共用的项目目录句柄。
+ * 本地数据页面：读取合并后的 file/config.json 预览，并管理与主页面共用的项目目录句柄。
  */
 (function () {
     'use strict';
@@ -8,17 +8,15 @@
     var DB_STORE = 'handles';
     var HANDLE_KEY = 'projectDirectory';
     var CONFIG_URL = new URL('../../file/config.json', document.baseURI).href;
-    var USER_FILE_URL = new URL('../../file/userfile.json', document.baseURI).href;
 
     var configPreview = document.getElementById('config-preview');
-    var userfilePreview = document.getElementById('userfile-preview');
     var dirStatus = document.getElementById('dir-status');
     var dirDetail = document.getElementById('dir-detail');
     var connectBtn = document.getElementById('connect-dir-btn');
     var refreshBtn = document.getElementById('refresh-btn');
     var resetBtn = document.getElementById('reset-dir-btn');
 
-    var currentData = { config: null, userfile: null };
+    var currentData = { config: null };
     var activeHandle = null;
 
     function openDb() {
@@ -120,9 +118,8 @@
         await dir.removeEntry(fileName);
     }
 
-    function getDefaultUserFile(themes) {
+    function getDefaultConfig(themes) {
         return {
-            version: 1,
             themes: Array.isArray(themes) && themes.length ? themes : [
                 'default.js', 'LTS5.3.js', 'classic.js', 'lty.js', 'isolation.js'
             ],
@@ -150,20 +147,25 @@
         var granted = handle ? await permissionOf(handle, false) : false;
         if (handle && granted) {
             try {
-                var userfile = currentData.userfile || getDefaultUserFile();
+                var config = currentData.config || getDefaultConfig();
                 var files = [];
-                (userfile.customLogos || []).forEach(function (logo) {
+                (config.customLogos || []).forEach(function (logo) {
                     if (logo && logo.file) files.push(logo.file);
                     if (logo && logo.darkFile) files.push(logo.darkFile);
                 });
-                (userfile.customFonts || []).forEach(function (font) {
+                (config.customFonts || []).forEach(function (font) {
                     if (font && font.file) files.push(font.file);
                 });
-                (userfile.customWallpapers || []).forEach(function (wp) {
+                (config.customWallpapers || []).forEach(function (wp) {
                     if (wp && wp.file) files.push(wp.file);
                 });
-                (userfile.customThemes || []).forEach(function (theme) {
+                (config.customThemes || []).forEach(function (theme) {
                     if (theme && theme.file) files.push(theme.file);
+                });
+                (config.themes || []).forEach(function (name) {
+                    if (name && getDefaultConfig().themes.indexOf(name) === -1) {
+                        files.push('Themes/' + name);
+                    }
                 });
                 for (var i = 0; i < files.length; i++) {
                     try {
@@ -172,8 +174,12 @@
                         // 文件不存在时继续重置。
                     }
                 }
-                await writeFileToRoot(handle, 'file/userfile.json', serializeJson(getDefaultUserFile(userfile.themes)));
-                await writeFileToRoot(handle, 'file/config.json', '{}\n');
+                try {
+                    await removeFileFromRoot(handle, 'file/userfile.json');
+                } catch (e) {
+                    // 旧文件不存在时忽略。
+                }
+                await writeFileToRoot(handle, 'file/config.json', serializeJson(getDefaultConfig()));
             } catch (e) {
                 dirDetail.textContent = '重置本地文件失败：' + (e && e.message ? e.message : '未知错误');
                 return false;
@@ -247,7 +253,12 @@
         var settings = await readCurrentSettings();
         if (!settings) return false;
         try {
-            await writeFileToRoot(handle, 'file/config.json', serializeJson(settings));
+            var existing = currentData.config || {};
+            var themes = Array.isArray(existing.themes) && existing.themes.length
+                ? existing.themes
+                : getDefaultConfig().themes;
+            var payload = Object.assign({}, settings, { themes: themes });
+            await writeFileToRoot(handle, 'file/config.json', serializeJson(payload));
             await refreshData();
             return true;
         } catch (e) {
@@ -275,11 +286,8 @@
     }
 
     async function refreshData() {
-        var results = await Promise.all([readJson(CONFIG_URL), readJson(USER_FILE_URL)]);
-        currentData.config = results[0];
-        currentData.userfile = results[1];
+        currentData.config = await readJson(CONFIG_URL);
         renderPreview(configPreview, currentData.config);
-        renderPreview(userfilePreview, currentData.userfile);
     }
 
     async function connectDirectory(forcePicker) {
@@ -308,8 +316,8 @@
                 await storeHandle(handle);
                 activeHandle = handle;
                 broadcastLocalFiles('connected');
-                await syncConfigFromStorage(handle);
                 await refreshData();
+                await syncConfigFromStorage(handle);
             }
             setConnected(handle, granted);
         } catch (e) {

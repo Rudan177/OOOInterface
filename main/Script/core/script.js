@@ -73,10 +73,10 @@ export class OOOInterface {
         // 主题系统状态
         this.themes = {};           // { key: themeObject }
         this.themeOverrides = null; // { logo, font, wallpaper } 当前主题的覆盖配置
-        this.builtinThemeKeys = new Set(); // userfile.json 中登记的内置主题 key
+        this.builtinThemeKeys = new Set(); // 出厂内置主题 key
         this.localProjectHandle = null; // 已授权的本地项目根目录句柄
         this.localProjectLayout = null; // { root, contentRoot } 目录结构
-        this.userFileData = null; // file/userfile.json 的当前快照
+        this.userFileData = null; // 主题清单与导入数据的当前快照
         this.builtinThemeFiles = []; // 内置主题文件名列表
 
         this.init();
@@ -565,15 +565,15 @@ export class OOOInterface {
                 window.open('file/file.html', '_blank');
             });
         }
-        document.getElementById('export-settings-btn').addEventListener('click', () => this.exportSettingsAsMarkdown());
+        document.getElementById('export-settings-btn').addEventListener('click', () => this.exportSettingsAsConfig());
         document.getElementById('import-settings-btn').addEventListener('click', () => {
             const input = document.createElement('input');
             input.type = 'file';
-            input.accept = '.md,text/markdown';
+            input.accept = '.json,application/json';
             input.addEventListener('change', () => {
                 const file = input.files && input.files[0];
                 if (!file) return;
-                this.importSettingsFromMarkdown(file);
+                this.importSettingsFromConfig(file);
             });
             input.click();
         });

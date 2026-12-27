@@ -258,7 +258,7 @@ export const ThemeMixin = {
                 return;
             }
 
-            // 文件导入主题直接记录到 userfile.json 的 themes 清单，customThemes 只留给自行创建的主题。
+            // 文件导入主题直接记录到 config.json 的 themes 清单，customThemes 只留给自行创建的主题。
             const themeList = (this.userFileData && Array.isArray(this.userFileData.themes))
                 ? this.userFileData.themes
                 : (this.builtinThemeFiles || []);

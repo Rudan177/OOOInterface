@@ -1,6 +1,6 @@
 /**
  * 本地文件存储：选择项目根目录，把导入的 Logo、壁纸、字体、主题实时写入 main 下对应目录，
- * 并维护根目录 file 下的 userfile.json 与 config.json。
+ * 并维护根目录 file 下合并后的 config.json（设置与导入清单统一保存）。
  * 由 main.js 通过 Object.assign 挂载到 OOOInterface.prototype。
  */
 
@@ -16,11 +16,11 @@ import {
     resolveProjectLayout,
     writeFileToDirectory,
     removeFileFromDirectory,
-    writeProjectUserFile,
+    writeProjectConfig,
     writeLocalConfig,
 } from '../local-files.js';
 
-const USER_FILE_URL = new URL('../file/userfile.json', document.baseURI).href;
+const LEGACY_USER_FILE_URL = new URL('../file/userfile.json', document.baseURI).href;
 const CONFIG_FILE_URL = new URL('../file/config.json', document.baseURI).href;
 
 function normalizeUserFile(data) {
@@ -70,22 +70,47 @@ export const LocalFilesMixin = {
             }
         }
 
-        let userFile = normalizeUserFile(null);
+        let configData = null;
         try {
-            const response = await fetch(USER_FILE_URL, { cache: 'no-store' });
+            const response = await fetch(CONFIG_FILE_URL, { cache: 'no-store' });
             if (response.ok) {
-                userFile = normalizeUserFile(await response.json());
+                configData = await response.json();
             }
         } catch (e) {
-            console.warn('userfile.json 加载失败，使用默认主题清单:', e);
+            configData = null;
+        }
+        let legacyData = null;
+        try {
+            const response = await fetch(LEGACY_USER_FILE_URL, { cache: 'no-store' });
+            if (response.ok) {
+                legacyData = await response.json();
+            }
+        } catch (e) {
+            legacyData = null;
+        }
+
+        let userFile = normalizeUserFile(legacyData);
+        if (configData && typeof configData === 'object' && Array.isArray(configData.themes) && configData.themes.length) {
+            userFile = normalizeUserFile({
+                version: 1,
+                themes: configData.themes,
+                customThemes: Array.isArray(configData.customThemes) ? configData.customThemes : userFile.customThemes,
+                customLogos: Array.isArray(configData.customLogos) ? configData.customLogos : userFile.customLogos,
+                customFonts: Array.isArray(configData.customFonts) ? configData.customFonts : userFile.customFonts,
+                customWallpapers: Array.isArray(configData.customWallpapers) ? configData.customWallpapers : userFile.customWallpapers
+            });
         }
         this.userFileData = userFile;
         this.builtinThemeFiles = userFile.themes.slice();
         await this.mergeUserFileEntries(userFile);
-        // 启动时若本地目录已授权，立即回写配置和 userfile.json，同步旧版主题分类迁移结果。
+        // 启动时若本地目录已授权，立即回写合并后的 config.json，并清理旧版 userfile.json。
         if (this.localProjectLayout && this.localProjectHandle) {
-            await writeLocalConfig(this.settings);
-            await this.saveUserFile();
+            await writeLocalConfig(this.settings, this.getThemeFileList());
+            try {
+                await removeFileFromDirectory(this.localProjectLayout.root, 'file/userfile.json');
+            } catch (e) {
+                // 旧文件不存在时忽略。
+            }
         }
         this._localFilesInitialized = true;
     },
@@ -187,38 +212,36 @@ export const LocalFilesMixin = {
             return null;
         }
     },
-    buildUserFileSnapshot() {
-        const themes = (this.builtinThemeFiles && this.builtinThemeFiles.length)
-            ? this.builtinThemeFiles.slice()
-            : (this.userFileData && this.userFileData.themes ? this.userFileData.themes.slice() : DEFAULT_THEME_FILES.slice());
-        const cloneList = (list) => (Array.isArray(list) ? JSON.parse(JSON.stringify(list)) : []);
-        return {
-            version: 1,
-            themes,
-            customThemes: cloneList(this.settings.customThemes),
-            customLogos: cloneList(this.settings.customLogos),
-            customFonts: cloneList(this.settings.customFonts),
-            customWallpapers: cloneList(this.settings.customWallpapers)
-        };
-    },
-    async saveUserFile() {
-        const snapshot = this.buildUserFileSnapshot();
-        this.userFileData = snapshot;
-        try {
-            let handle = this.localProjectHandle;
-            if (!handle) handle = await loadStoredProjectHandle();
-            if (!handle) return false;
-            if (!(await hasDirectoryPermission(handle))) return false;
-            await writeProjectUserFile(handle, snapshot);
-            return true;
-        } catch (e) {
-            console.warn('写入 userfile.json 失败:', e);
-            return false;
+    getThemeFileList() {
+        if (this.builtinThemeFiles && this.builtinThemeFiles.length) {
+            return this.builtinThemeFiles.slice();
         }
+        if (this.userFileData && Array.isArray(this.userFileData.themes) && this.userFileData.themes.length) {
+            return this.userFileData.themes.slice();
+        }
+        return DEFAULT_THEME_FILES.slice();
+    },
+    /**
+     * 合并后的 config.json 快照：全部个性化设置 + themes 主题清单。
+     */
+    buildConfigSnapshot(settings) {
+        const source = settings || this.settings;
+        return Object.assign({}, source, {
+            userChangedLogo: this.userChangedLogo,
+            themes: this.getThemeFileList()
+        });
+    },
+    // 兼容原有调用点：导入/删除资源后统一写入合并后的 config.json。
+    async saveUserFile() {
+        const themes = this.getThemeFileList();
+        if (this.userFileData) {
+            this.userFileData.themes = themes.slice();
+        }
+        return writeLocalConfig(this.settings, themes);
     },
     saveLocalConfig(settings) {
         // 不依赖当前页面内存中的句柄：目录可能在数据页面刚授权，按 storage 中的句柄实时回写。
-        return writeLocalConfig(settings);
+        return writeLocalConfig(settings, this.getThemeFileList());
     },
     async openProjectDirectory(forcePicker) {
         const picker = getDirectoryPicker();
@@ -371,7 +394,7 @@ export const LocalFilesMixin = {
                         this.localProjectHandle = handle;
                         this.localProjectLayout = layout;
                         setCachedProjectHandle(handle);
-                        await writeLocalConfig(this.settings);
+                        await writeLocalConfig(this.settings, this.getThemeFileList());
                     }
                 }
             });
@@ -397,6 +420,12 @@ export const LocalFilesMixin = {
         if (permitted && layout && options.removeAssets) {
             const source = previousSettings || this.settings;
             const files = [];
+            const previousThemeFiles = Array.isArray(options.previousThemeFiles) ? options.previousThemeFiles : [];
+            previousThemeFiles.forEach(name => {
+                if (name && !DEFAULT_THEME_FILES.includes(name)) {
+                    files.push(`Themes/${name}`);
+                }
+            });
             (source.customLogos || []).forEach(logo => {
                 if (logo && logo.file) files.push(logo.file);
                 if (logo && logo.darkFile) files.push(logo.darkFile);
@@ -421,18 +450,18 @@ export const LocalFilesMixin = {
 
         if (permitted && layout && options.resetFiles) {
             try {
-                const themes = (this.builtinThemeFiles && this.builtinThemeFiles.length)
-                    ? this.builtinThemeFiles.slice()
-                    : DEFAULT_THEME_FILES.slice();
-                await writeProjectUserFile(layout.root, {
-                    version: 1,
-                    themes,
+                await writeProjectConfig(layout.root, {
+                    themes: DEFAULT_THEME_FILES.slice(),
                     customThemes: [],
                     customLogos: [],
                     customFonts: [],
                     customWallpapers: []
                 });
-                await writeFileToDirectory(layout.root, 'file/config.json', '{}\n');
+                try {
+                    await removeFileFromDirectory(layout.root, 'file/userfile.json');
+                } catch (e) {
+                    // 旧文件不存在时忽略。
+                }
             } catch (e) {
                 console.warn('重置本地数据文件失败:', e);
             }
