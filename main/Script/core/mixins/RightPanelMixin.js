@@ -99,7 +99,7 @@ showSettingsMenuInRightPanel (items, selected, hiddenSelect, skipAnimation) {
 
     // 主题菜单：特殊渲染（名称、版本、设计师），不走通用 select-item 遍历。
     if (menuType === 'theme') {
-        const isCustomTheme = (key) => self.settings.customThemes && self.settings.customThemes.some(ct => ct.key === key);
+        const isCustomTheme = (key) => self.isRemovableThemeKey(key);
 
         // 「不使用主题」选项：允许用户主动关闭主题功能。
         const offOption = document.createElement('div');
@@ -170,17 +170,29 @@ showSettingsMenuInRightPanel (items, selected, hiddenSelect, skipAnimation) {
 
                 deleteBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    const idx = self.settings.customThemes.findIndex(ct => ct.key === key);
-                    if (idx === -1) return;
                     // 记录是否正在使用该主题。
                     const wasActive = self.settings.themeEnabled && self.settings.theme === key;
                     const deletingTheme = self.themes[key];
-                    const deletedEntry = self.settings.customThemes[idx];
-                    self.settings.customThemes.splice(idx, 1);
-                    if (deletedEntry && deletedEntry.file) {
-                        self.removeLocalAsset(deletedEntry.file);
+                    const idx = self.settings.customThemes.findIndex(ct => ct.key === key);
+                    if (idx !== -1) {
+                        const deletedEntry = self.settings.customThemes[idx];
+                        self.settings.customThemes.splice(idx, 1);
+                        if (deletedEntry && deletedEntry.file) {
+                            self.removeLocalAsset(deletedEntry.file);
+                        } else {
+                            self.removeLocalAsset(`Themes/${key}.js`);
+                        }
+                    } else if (self.isImportedThemeKey(key)) {
+                        const themeFileName = `${key}.js`;
+                        if (self.userFileData && Array.isArray(self.userFileData.themes)) {
+                            self.userFileData.themes = self.userFileData.themes.filter(name => name !== themeFileName);
+                        }
+                        if (Array.isArray(self.builtinThemeFiles)) {
+                            self.builtinThemeFiles = self.builtinThemeFiles.filter(name => name !== themeFileName);
+                        }
+                        self.removeLocalAsset(`Themes/${themeFileName}`);
                     } else {
-                        self.removeLocalAsset(`Themes/${key}.js`);
+                        return;
                     }
                     self.saveUserFile();
                     delete self.themes[key];

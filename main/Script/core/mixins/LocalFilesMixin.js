@@ -28,10 +28,23 @@ function normalizeUserFile(data) {
     const themes = Array.isArray(source.themes)
         ? source.themes.filter(name => typeof name === 'string' && name)
         : [];
+    const themeList = themes.length ? themes.slice() : DEFAULT_THEME_FILES.slice();
+    const customThemes = [];
+    (Array.isArray(source.customThemes) ? source.customThemes : []).forEach(entry => {
+        if (!entry || typeof entry !== 'object') return;
+        // 旧版把文件导入主题写进 customThemes；带本地主题文件的条目迁移到 themes 清单。
+        const file = typeof entry.file === 'string' ? entry.file : '';
+        if (entry.key && file.startsWith('Themes/')) {
+            const fileName = file.split('/').pop();
+            if (fileName && !themeList.includes(fileName)) themeList.push(fileName);
+            return;
+        }
+        customThemes.push(entry);
+    });
     return {
         version: 1,
-        themes: themes.length ? themes : DEFAULT_THEME_FILES.slice(),
-        customThemes: Array.isArray(source.customThemes) ? source.customThemes : [],
+        themes: themeList,
+        customThemes,
         customLogos: Array.isArray(source.customLogos) ? source.customLogos : [],
         customFonts: Array.isArray(source.customFonts) ? source.customFonts : [],
         customWallpapers: Array.isArray(source.customWallpapers) ? source.customWallpapers : []
@@ -69,9 +82,10 @@ export const LocalFilesMixin = {
         this.userFileData = userFile;
         this.builtinThemeFiles = userFile.themes.slice();
         await this.mergeUserFileEntries(userFile);
-        // 启动时若本地目录已授权，立即把当前设置回写 config.json，避免文件落后于 chrome.storage。
+        // 启动时若本地目录已授权，立即回写配置和 userfile.json，同步旧版主题分类迁移结果。
         if (this.localProjectLayout && this.localProjectHandle) {
             await writeLocalConfig(this.settings);
+            await this.saveUserFile();
         }
         this._localFilesInitialized = true;
     },
@@ -136,9 +150,15 @@ export const LocalFilesMixin = {
             }
         });
 
+        // 主题清单中非内置主题属于文件导入主题，不再归入 customThemes。
+        const importedThemeKeys = new Set(
+            userFile.themes
+                .filter(name => !DEFAULT_THEME_FILES.includes(name))
+                .map(name => name.replace(/\.js$/, ''))
+        );
         // 只保留结构完整的自定义主题，避免损坏条目进入主题列表。
         this.settings.customThemes = this.settings.customThemes.filter(ct =>
-            ct && ct.key && ct.data && ct.data.info && ct.data.details
+            ct && ct.key && ct.data && ct.data.info && ct.data.details && !importedThemeKeys.has(ct.key)
         );
     },
     blobToDataUrl(blob) {

@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：540c4f2e5a07a609    模块数：54
+// 源码指纹：812491b78fd7c17b    模块数：54
 // 入口：main/Script/core/main.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -5971,8 +5971,8 @@ const ThemeMixin = {
         const fileNames = userThemes.length ? userThemes : DEFAULT_THEME_FILES.slice();
         this.builtinThemeFiles = fileNames.slice();
 
-        // 记录内置主题 key，供导入时避免冲突。
-        this.builtinThemeKeys = new Set(fileNames.map(f => f.replace(/\.js$/, '')));
+        // 只有出厂内置主题算作内置 key；themes 清单中其余文件是导入主题。
+        this.builtinThemeKeys = new Set(DEFAULT_THEME_FILES.map(f => f.replace(/\.js$/, '')));
 
         // 并行加载：主题文件之间没有任何依赖，串行 await 只是把 5 个十几毫秒的请求
         // 排成一队，瀑布上会留下两段几十毫秒的空窗（实测 139→208、208→256）。
@@ -6146,6 +6146,19 @@ const ThemeMixin = {
             selectedDisplay.textContent = (themeActive && !this.isThemeCustomized()) ? this.themes[this.settings.theme].info.name : '手动配置';
         }
     },
+    isDefaultThemeKey(key) {
+        return DEFAULT_THEME_FILES.includes(`${key}.js`);
+    },
+    isImportedThemeKey(key) {
+        const themeList = (this.userFileData && Array.isArray(this.userFileData.themes))
+            ? this.userFileData.themes
+            : (this.builtinThemeFiles || []);
+        return themeList.includes(`${key}.js`) && !this.isDefaultThemeKey(key);
+    },
+    isRemovableThemeKey(key) {
+        return this.isImportedThemeKey(key)
+            || (this.settings.customThemes || []).some(ct => ct && ct.key === key);
+    },
     async handleThemeUpload(file) {
         if (!file) return;
 
@@ -6172,18 +6185,22 @@ const ThemeMixin = {
             const key = file.name.replace(/\.[^/.]+$/, '');
             const normalized = this.normalizeThemePaths(JSON.parse(JSON.stringify(themeData)));
 
-            // 避免自定义主题 key 与内置主题冲突（如上传 default.js），冲突时自动加后缀。
+            // 避免主题 key 与出厂内置主题冲突（如上传 default.js），冲突时自动加后缀。
             let finalKey = key;
             if (this.builtinThemeKeys.has(key)) {
+                const themeFiles = (this.userFileData && Array.isArray(this.userFileData.themes))
+                    ? this.userFileData.themes
+                    : (this.builtinThemeFiles || []);
                 // 同名内置冲突：优先复用已导入的副本（如 default-2），避免重复导入产生 default-2、default-3……
-                const imported = this.settings.customThemes.find(ct =>
-                    ct.key === key || (ct.key.startsWith(key + '-') && /^-\d+$/.test(ct.key.slice(key.length)))
+                const importedFile = themeFiles.find(name =>
+                    !DEFAULT_THEME_FILES.includes(name)
+                    && (name === key + '.js' || (name.startsWith(key + '-') && /^-\d+\.js$/.test(name.slice(key.length))))
                 );
-                if (imported) {
-                    finalKey = imported.key;
+                if (importedFile) {
+                    finalKey = importedFile.replace(/\.js$/, '');
                 } else {
                     let suffix = 2;
-                    while (this.themes[key + '-' + suffix]) suffix++;
+                    while (this.themes[key + '-' + suffix] || themeFiles.includes(key + '-' + suffix + '.js')) suffix++;
                     finalKey = key + '-' + suffix;
                 }
             }
@@ -6197,21 +6214,16 @@ const ThemeMixin = {
                 return;
             }
 
-            const entry = {
-                key: finalKey, name: themeData.info.name,
-                designer: themeData.info.designer || '',
-                version: themeData.info.version || '',
-                data: normalized
-            };
-            if (localResult.path) entry.file = localResult.path;
-
-            // 检查是否已存在同名自定义主题（按实际 key 匹配）。
-            const existing = this.settings.customThemes.findIndex(ct => ct.key === finalKey);
-            if (existing !== -1) {
-                this.settings.customThemes[existing] = entry;
-            } else {
-                this.settings.customThemes.push(entry);
+            // 文件导入主题直接记录到 userfile.json 的 themes 清单，customThemes 只留给自行创建的主题。
+            const themeList = (this.userFileData && Array.isArray(this.userFileData.themes))
+                ? this.userFileData.themes
+                : (this.builtinThemeFiles || []);
+            if (!themeList.includes(themeFileName)) {
+                themeList.push(themeFileName);
             }
+            this.builtinThemeFiles = themeList.slice();
+            if (this.userFileData) this.userFileData.themes = themeList;
+            this.settings.customThemes = (this.settings.customThemes || []).filter(ct => ct.key !== finalKey);
 
             this.themes[finalKey] = normalized;
             await this.saveUserFile();
@@ -6627,10 +6639,23 @@ function normalizeUserFile(data) {
     const themes = Array.isArray(source.themes)
         ? source.themes.filter(name => typeof name === 'string' && name)
         : [];
+    const themeList = themes.length ? themes.slice() : DEFAULT_THEME_FILES.slice();
+    const customThemes = [];
+    (Array.isArray(source.customThemes) ? source.customThemes : []).forEach(entry => {
+        if (!entry || typeof entry !== 'object') return;
+        // 旧版把文件导入主题写进 customThemes；带本地主题文件的条目迁移到 themes 清单。
+        const file = typeof entry.file === 'string' ? entry.file : '';
+        if (entry.key && file.startsWith('Themes/')) {
+            const fileName = file.split('/').pop();
+            if (fileName && !themeList.includes(fileName)) themeList.push(fileName);
+            return;
+        }
+        customThemes.push(entry);
+    });
     return {
         version: 1,
-        themes: themes.length ? themes : DEFAULT_THEME_FILES.slice(),
-        customThemes: Array.isArray(source.customThemes) ? source.customThemes : [],
+        themes: themeList,
+        customThemes,
         customLogos: Array.isArray(source.customLogos) ? source.customLogos : [],
         customFonts: Array.isArray(source.customFonts) ? source.customFonts : [],
         customWallpapers: Array.isArray(source.customWallpapers) ? source.customWallpapers : []
@@ -6668,9 +6693,10 @@ const LocalFilesMixin = {
         this.userFileData = userFile;
         this.builtinThemeFiles = userFile.themes.slice();
         await this.mergeUserFileEntries(userFile);
-        // 启动时若本地目录已授权，立即把当前设置回写 config.json，避免文件落后于 chrome.storage。
+        // 启动时若本地目录已授权，立即回写配置和 userfile.json，同步旧版主题分类迁移结果。
         if (this.localProjectLayout && this.localProjectHandle) {
             await writeLocalConfig(this.settings);
+            await this.saveUserFile();
         }
         this._localFilesInitialized = true;
     },
@@ -6735,9 +6761,15 @@ const LocalFilesMixin = {
             }
         });
 
+        // 主题清单中非内置主题属于文件导入主题，不再归入 customThemes。
+        const importedThemeKeys = new Set(
+            userFile.themes
+                .filter(name => !DEFAULT_THEME_FILES.includes(name))
+                .map(name => name.replace(/\.js$/, ''))
+        );
         // 只保留结构完整的自定义主题，避免损坏条目进入主题列表。
         this.settings.customThemes = this.settings.customThemes.filter(ct =>
-            ct && ct.key && ct.data && ct.data.info && ct.data.details
+            ct && ct.key && ct.data && ct.data.info && ct.data.details && !importedThemeKeys.has(ct.key)
         );
     },
     blobToDataUrl(blob) {
@@ -21815,7 +21847,7 @@ showSettingsMenuInRightPanel (items, selected, hiddenSelect, skipAnimation) {
 
     // 主题菜单：特殊渲染（名称、版本、设计师），不走通用 select-item 遍历。
     if (menuType === 'theme') {
-        const isCustomTheme = (key) => self.settings.customThemes && self.settings.customThemes.some(ct => ct.key === key);
+        const isCustomTheme = (key) => self.isRemovableThemeKey(key);
 
         // 「不使用主题」选项：允许用户主动关闭主题功能。
         const offOption = document.createElement('div');
@@ -21886,17 +21918,29 @@ showSettingsMenuInRightPanel (items, selected, hiddenSelect, skipAnimation) {
 
                 deleteBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    const idx = self.settings.customThemes.findIndex(ct => ct.key === key);
-                    if (idx === -1) return;
                     // 记录是否正在使用该主题。
                     const wasActive = self.settings.themeEnabled && self.settings.theme === key;
                     const deletingTheme = self.themes[key];
-                    const deletedEntry = self.settings.customThemes[idx];
-                    self.settings.customThemes.splice(idx, 1);
-                    if (deletedEntry && deletedEntry.file) {
-                        self.removeLocalAsset(deletedEntry.file);
+                    const idx = self.settings.customThemes.findIndex(ct => ct.key === key);
+                    if (idx !== -1) {
+                        const deletedEntry = self.settings.customThemes[idx];
+                        self.settings.customThemes.splice(idx, 1);
+                        if (deletedEntry && deletedEntry.file) {
+                            self.removeLocalAsset(deletedEntry.file);
+                        } else {
+                            self.removeLocalAsset(`Themes/${key}.js`);
+                        }
+                    } else if (self.isImportedThemeKey(key)) {
+                        const themeFileName = `${key}.js`;
+                        if (self.userFileData && Array.isArray(self.userFileData.themes)) {
+                            self.userFileData.themes = self.userFileData.themes.filter(name => name !== themeFileName);
+                        }
+                        if (Array.isArray(self.builtinThemeFiles)) {
+                            self.builtinThemeFiles = self.builtinThemeFiles.filter(name => name !== themeFileName);
+                        }
+                        self.removeLocalAsset(`Themes/${themeFileName}`);
                     } else {
-                        self.removeLocalAsset(`Themes/${key}.js`);
+                        return;
                     }
                     self.saveUserFile();
                     delete self.themes[key];

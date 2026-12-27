@@ -15,8 +15,8 @@ export const ThemeMixin = {
         const fileNames = userThemes.length ? userThemes : DEFAULT_THEME_FILES.slice();
         this.builtinThemeFiles = fileNames.slice();
 
-        // 记录内置主题 key，供导入时避免冲突。
-        this.builtinThemeKeys = new Set(fileNames.map(f => f.replace(/\.js$/, '')));
+        // 只有出厂内置主题算作内置 key；themes 清单中其余文件是导入主题。
+        this.builtinThemeKeys = new Set(DEFAULT_THEME_FILES.map(f => f.replace(/\.js$/, '')));
 
         // 并行加载：主题文件之间没有任何依赖，串行 await 只是把 5 个十几毫秒的请求
         // 排成一队，瀑布上会留下两段几十毫秒的空窗（实测 139→208、208→256）。
@@ -190,6 +190,19 @@ export const ThemeMixin = {
             selectedDisplay.textContent = (themeActive && !this.isThemeCustomized()) ? this.themes[this.settings.theme].info.name : '手动配置';
         }
     },
+    isDefaultThemeKey(key) {
+        return DEFAULT_THEME_FILES.includes(`${key}.js`);
+    },
+    isImportedThemeKey(key) {
+        const themeList = (this.userFileData && Array.isArray(this.userFileData.themes))
+            ? this.userFileData.themes
+            : (this.builtinThemeFiles || []);
+        return themeList.includes(`${key}.js`) && !this.isDefaultThemeKey(key);
+    },
+    isRemovableThemeKey(key) {
+        return this.isImportedThemeKey(key)
+            || (this.settings.customThemes || []).some(ct => ct && ct.key === key);
+    },
     async handleThemeUpload(file) {
         if (!file) return;
 
@@ -216,18 +229,22 @@ export const ThemeMixin = {
             const key = file.name.replace(/\.[^/.]+$/, '');
             const normalized = this.normalizeThemePaths(JSON.parse(JSON.stringify(themeData)));
 
-            // 避免自定义主题 key 与内置主题冲突（如上传 default.js），冲突时自动加后缀。
+            // 避免主题 key 与出厂内置主题冲突（如上传 default.js），冲突时自动加后缀。
             let finalKey = key;
             if (this.builtinThemeKeys.has(key)) {
+                const themeFiles = (this.userFileData && Array.isArray(this.userFileData.themes))
+                    ? this.userFileData.themes
+                    : (this.builtinThemeFiles || []);
                 // 同名内置冲突：优先复用已导入的副本（如 default-2），避免重复导入产生 default-2、default-3……
-                const imported = this.settings.customThemes.find(ct =>
-                    ct.key === key || (ct.key.startsWith(key + '-') && /^-\d+$/.test(ct.key.slice(key.length)))
+                const importedFile = themeFiles.find(name =>
+                    !DEFAULT_THEME_FILES.includes(name)
+                    && (name === key + '.js' || (name.startsWith(key + '-') && /^-\d+\.js$/.test(name.slice(key.length))))
                 );
-                if (imported) {
-                    finalKey = imported.key;
+                if (importedFile) {
+                    finalKey = importedFile.replace(/\.js$/, '');
                 } else {
                     let suffix = 2;
-                    while (this.themes[key + '-' + suffix]) suffix++;
+                    while (this.themes[key + '-' + suffix] || themeFiles.includes(key + '-' + suffix + '.js')) suffix++;
                     finalKey = key + '-' + suffix;
                 }
             }
@@ -241,21 +258,16 @@ export const ThemeMixin = {
                 return;
             }
 
-            const entry = {
-                key: finalKey, name: themeData.info.name,
-                designer: themeData.info.designer || '',
-                version: themeData.info.version || '',
-                data: normalized
-            };
-            if (localResult.path) entry.file = localResult.path;
-
-            // 检查是否已存在同名自定义主题（按实际 key 匹配）。
-            const existing = this.settings.customThemes.findIndex(ct => ct.key === finalKey);
-            if (existing !== -1) {
-                this.settings.customThemes[existing] = entry;
-            } else {
-                this.settings.customThemes.push(entry);
+            // 文件导入主题直接记录到 userfile.json 的 themes 清单，customThemes 只留给自行创建的主题。
+            const themeList = (this.userFileData && Array.isArray(this.userFileData.themes))
+                ? this.userFileData.themes
+                : (this.builtinThemeFiles || []);
+            if (!themeList.includes(themeFileName)) {
+                themeList.push(themeFileName);
             }
+            this.builtinThemeFiles = themeList.slice();
+            if (this.userFileData) this.userFileData.themes = themeList;
+            this.settings.customThemes = (this.settings.customThemes || []).filter(ct => ct.key !== finalKey);
 
             this.themes[finalKey] = normalized;
             await this.saveUserFile();
