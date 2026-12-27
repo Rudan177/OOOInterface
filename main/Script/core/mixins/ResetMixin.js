@@ -4,12 +4,16 @@
  */
 
 export const ResetMixin = {
-    resetToDefaults() {
+    async resetToDefaults() {
+        const previousSettings = JSON.parse(JSON.stringify(this.settings));
         this.settings = JSON.parse(JSON.stringify(this.defaultSettings));
         this.userChangedLogo = false;
         this.applySettings();
         this.saveUserFile();
         this.saveSettings();
+
+        // 同时重置本地目录授权、引导记录和之前导入的本地资源文件。
+        await this.resetLocalProject({ removeAssets: true, previousSettings });
 
         // 重置欢迎界面状态。
         localStorage.removeItem('hasVisited');

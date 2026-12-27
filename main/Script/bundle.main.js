@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：66285d8bfb26e448    模块数：54
+// 源码指纹：f86e372ed13e32c4    模块数：54
 // 入口：main/Script/core/main.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -5805,6 +5805,23 @@ async function loadStoredProjectHandle() {
     }
 }
 
+async function clearStoredProjectHandle() {
+    cachedProjectHandle = null;
+    try {
+        const db = await openHandleDb();
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction(DB_STORE, 'readwrite');
+            const request = tx.objectStore(DB_STORE).delete(PROJECT_HANDLE_KEY);
+            request.onsuccess = () => resolve();
+            request.onerror = () => reject(request.error);
+        });
+        db.close();
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
 async function storeProjectHandle(handle) {
     cachedProjectHandle = handle || null;
     try {
@@ -6626,6 +6643,7 @@ function sanitizeFileName(name) {
 
 const LocalFilesMixin = {
     async initLocalFiles() {
+        this.setupLocalFilesChannel();
         const handle = await loadStoredProjectHandle();
         if (handle) {
             this.localProjectHandle = handle;
@@ -6907,6 +6925,111 @@ const LocalFilesMixin = {
         requestAnimationFrame(() => {
             overlay.classList.add('show');
         });
+    },
+    setupLocalFilesChannel() {
+        if (this._localFilesChannel || typeof BroadcastChannel !== 'function') return;
+        try {
+            this._localFilesChannel = new BroadcastChannel('oooInterfaceLocalFiles');
+            this._localFilesChannel.addEventListener('message', async (event) => {
+                const type = event && event.data && event.data.type;
+                if (type === 'reset') {
+                    this.localProjectHandle = null;
+                    this.localProjectLayout = null;
+                    setCachedProjectHandle(null);
+                    return;
+                }
+                if (type === 'connected') {
+                    const handle = await loadStoredProjectHandle();
+                    if (!handle) return;
+                    const layout = await resolveProjectLayout(handle);
+                    if (layout && await hasDirectoryPermission(handle)) {
+                        this.localProjectHandle = handle;
+                        this.localProjectLayout = layout;
+                        setCachedProjectHandle(handle);
+                        await writeLocalConfig(this.settings);
+                    }
+                }
+            });
+        } catch (e) {
+            // BroadcastChannel 不可用时忽略，不影响本地读写主流程。
+        }
+    },
+    /**
+     * 重置本地目录授权、引导记录与本地数据文件；可同时清理之前导入的资源文件。
+     */
+    async resetLocalProject(options = {}) {
+        const previousSettings = options.previousSettings || null;
+        let handle = this.localProjectHandle;
+        if (!handle) {
+            handle = await loadStoredProjectHandle();
+        }
+        let layout = this.localProjectLayout;
+        let permitted = handle ? await hasDirectoryPermission(handle) : false;
+        if (handle && !layout) {
+            layout = await resolveProjectLayout(handle);
+        }
+
+        if (permitted && layout && options.removeAssets) {
+            const source = previousSettings || this.settings;
+            const files = [];
+            (source.customLogos || []).forEach(logo => {
+                if (logo && logo.file) files.push(logo.file);
+                if (logo && logo.darkFile) files.push(logo.darkFile);
+            });
+            (source.customFonts || []).forEach(font => {
+                if (font && font.file) files.push(font.file);
+            });
+            (source.customWallpapers || []).forEach(wp => {
+                if (wp && wp.file) files.push(wp.file);
+            });
+            (source.customThemes || []).forEach(theme => {
+                if (theme && theme.file) files.push(theme.file);
+            });
+            for (const file of files) {
+                try {
+                    await removeFileFromDirectory(layout.contentRoot, file);
+                } catch (e) {
+                    // 文件可能已被手动删除，重置流程继续。
+                }
+            }
+        }
+
+        if (permitted && layout && options.resetFiles) {
+            try {
+                const themes = (this.builtinThemeFiles && this.builtinThemeFiles.length)
+                    ? this.builtinThemeFiles.slice()
+                    : DEFAULT_THEME_FILES.slice();
+                await writeProjectUserFile(layout.root, {
+                    version: 1,
+                    themes,
+                    customThemes: [],
+                    customLogos: [],
+                    customFonts: [],
+                    customWallpapers: []
+                });
+                await writeFileToDirectory(layout.root, 'file/config.json', '{}\n');
+            } catch (e) {
+                console.warn('重置本地数据文件失败:', e);
+            }
+        }
+
+        await clearStoredProjectHandle();
+        this.localProjectHandle = null;
+        this.localProjectLayout = null;
+        setCachedProjectHandle(null);
+        try {
+            localStorage.removeItem('oooProjectDirPromptVersion');
+        } catch (e) {
+            // 忽略存储不可用。
+        }
+        if (this._localFilesChannel) {
+            try {
+                this._localFilesChannel.postMessage({ type: 'reset' });
+            } catch (e) {
+                // 忽略广播失败。
+            }
+        }
+        return true;
     },
     async connectLocalProject() {
         const result = await this.openProjectDirectory(true);
@@ -8246,12 +8369,16 @@ const InfoPopupToggleMixin = {
  */
 
 const ResetMixin = {
-    resetToDefaults() {
+    async resetToDefaults() {
+        const previousSettings = JSON.parse(JSON.stringify(this.settings));
         this.settings = JSON.parse(JSON.stringify(this.defaultSettings));
         this.userChangedLogo = false;
         this.applySettings();
         this.saveUserFile();
         this.saveSettings();
+
+        // 同时重置本地目录授权、引导记录和之前导入的本地资源文件。
+        await this.resetLocalProject({ removeAssets: true, previousSettings });
 
         // 重置欢迎界面状态。
         localStorage.removeItem('hasVisited');

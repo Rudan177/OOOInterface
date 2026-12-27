@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：bc52c6fb3687b300    模块数：17
+// 源码指纹：0e4e9d079ed1bf9f    模块数：17
 // 入口：main/sidepanel/sidepanel.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -4095,6 +4095,23 @@ async function loadStoredProjectHandle() {
         return handle || null;
     } catch (e) {
         return null;
+    }
+}
+
+async function clearStoredProjectHandle() {
+    cachedProjectHandle = null;
+    try {
+        const db = await openHandleDb();
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction(DB_STORE, 'readwrite');
+            const request = tx.objectStore(DB_STORE).delete(PROJECT_HANDLE_KEY);
+            request.onsuccess = () => resolve();
+            request.onerror = () => reject(request.error);
+        });
+        db.close();
+        return true;
+    } catch (e) {
+        return false;
     }
 }
 

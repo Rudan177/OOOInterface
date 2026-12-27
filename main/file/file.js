@@ -16,6 +16,7 @@
     var dirDetail = document.getElementById('dir-detail');
     var connectBtn = document.getElementById('connect-dir-btn');
     var refreshBtn = document.getElementById('refresh-btn');
+    var resetBtn = document.getElementById('reset-dir-btn');
 
     var currentData = { config: null, userfile: null };
     var activeHandle = null;
@@ -47,6 +48,21 @@
             return handle;
         } catch (e) {
             return null;
+        }
+    }
+
+    async function clearHandle() {
+        try {
+            var db = await openDb();
+            await new Promise(function (resolve, reject) {
+                var tx = db.transaction(DB_STORE, 'readwrite');
+                var req = tx.objectStore(DB_STORE).delete(HANDLE_KEY);
+                req.onsuccess = function () { resolve(); };
+                req.onerror = function () { reject(req.error); };
+            });
+            db.close();
+        } catch (e) {
+            // 忽略数据库不可用。
         }
     }
 
@@ -91,6 +107,90 @@
         dirDetail.textContent = handle
             ? '当前目录：' + handle.name + (granted ? '（可读写）' : '（需要重新授权读写权限）')
             : '尚未选择本地目录。';
+    }
+
+    async function removeFileFromRoot(rootHandle, relativePath) {
+        if (!relativePath) return;
+        var parts = relativePath.split('/').filter(Boolean);
+        var fileName = parts.pop();
+        var dir = rootHandle;
+        for (var i = 0; i < parts.length; i++) {
+            dir = await dir.getDirectoryHandle(parts[i]);
+        }
+        await dir.removeEntry(fileName);
+    }
+
+    function getDefaultUserFile(themes) {
+        return {
+            version: 1,
+            themes: Array.isArray(themes) && themes.length ? themes : [
+                'default.js', 'LTS5.3.js', 'classic.js', 'lty.js', 'isolation.js'
+            ],
+            customThemes: [],
+            customLogos: [],
+            customFonts: [],
+            customWallpapers: []
+        };
+    }
+
+    function broadcastLocalFiles(type) {
+        try {
+            if (typeof BroadcastChannel === 'function') {
+                var channel = new BroadcastChannel('oooInterfaceLocalFiles');
+                channel.postMessage({ type: type });
+                channel.close();
+            }
+        } catch (e) {
+            // 忽略广播不可用。
+        }
+    }
+
+    async function resetLocalData() {
+        var handle = activeHandle || await loadHandle();
+        var granted = handle ? await permissionOf(handle, false) : false;
+        if (handle && granted) {
+            try {
+                var userfile = currentData.userfile || getDefaultUserFile();
+                var files = [];
+                (userfile.customLogos || []).forEach(function (logo) {
+                    if (logo && logo.file) files.push(logo.file);
+                    if (logo && logo.darkFile) files.push(logo.darkFile);
+                });
+                (userfile.customFonts || []).forEach(function (font) {
+                    if (font && font.file) files.push(font.file);
+                });
+                (userfile.customWallpapers || []).forEach(function (wp) {
+                    if (wp && wp.file) files.push(wp.file);
+                });
+                (userfile.customThemes || []).forEach(function (theme) {
+                    if (theme && theme.file) files.push(theme.file);
+                });
+                for (var i = 0; i < files.length; i++) {
+                    try {
+                        await removeFileFromRoot(handle, files[i]);
+                    } catch (e) {
+                        // 文件不存在时继续重置。
+                    }
+                }
+                await writeFileToRoot(handle, 'file/userfile.json', serializeJson(getDefaultUserFile(userfile.themes)));
+                await writeFileToRoot(handle, 'file/config.json', '{}\n');
+            } catch (e) {
+                dirDetail.textContent = '重置本地文件失败：' + (e && e.message ? e.message : '未知错误');
+                return false;
+            }
+        }
+        await clearHandle();
+        activeHandle = null;
+        try {
+            localStorage.removeItem('oooProjectDirPromptVersion');
+        } catch (e) {
+            // 忽略存储不可用。
+        }
+        broadcastLocalFiles('reset');
+        setConnected(null, false);
+        dirDetail.textContent = '本地目录授权与数据已重置，请重新选择项目目录。';
+        await refreshData();
+        return true;
     }
 
     async function refreshDirectoryStatus() {
@@ -206,6 +306,7 @@
             if (granted) {
                 await storeHandle(handle);
                 activeHandle = handle;
+                broadcastLocalFiles('connected');
                 await syncConfigFromStorage(handle);
                 await refreshData();
             }
@@ -223,6 +324,27 @@
     refreshBtn.addEventListener('click', function () {
         refreshData();
         refreshDirectoryStatus();
+    });
+
+    var resetConfirmTimer = null;
+    resetBtn.addEventListener('click', async function () {
+        if (!resetBtn.dataset.confirm) {
+            resetBtn.dataset.confirm = 'true';
+            resetBtn.textContent = '再次点击确认重置';
+            clearTimeout(resetConfirmTimer);
+            resetConfirmTimer = setTimeout(function () {
+                delete resetBtn.dataset.confirm;
+                resetBtn.textContent = '重置本地数据';
+            }, 3000);
+            return;
+        }
+        clearTimeout(resetConfirmTimer);
+        delete resetBtn.dataset.confirm;
+        resetBtn.disabled = true;
+        resetBtn.textContent = '正在重置...';
+        await resetLocalData();
+        resetBtn.disabled = false;
+        resetBtn.textContent = '重置本地数据';
     });
 
     document.querySelectorAll('[data-copy]').forEach(function (btn) {

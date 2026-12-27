@@ -58,6 +58,23 @@ export async function loadStoredProjectHandle() {
     }
 }
 
+export async function clearStoredProjectHandle() {
+    cachedProjectHandle = null;
+    try {
+        const db = await openHandleDb();
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction(DB_STORE, 'readwrite');
+            const request = tx.objectStore(DB_STORE).delete(PROJECT_HANDLE_KEY);
+            request.onsuccess = () => resolve();
+            request.onerror = () => reject(request.error);
+        });
+        db.close();
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
 export async function storeProjectHandle(handle) {
     cachedProjectHandle = handle || null;
     try {

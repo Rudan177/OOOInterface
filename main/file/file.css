@@ -171,6 +171,21 @@ code {
     color: var(--text);
 }
 
+.danger-btn {
+    cursor: pointer;
+    border: 1px solid light-dark(rgba(220, 38, 38, 0.25), rgba(248, 113, 113, 0.28));
+    border-radius: 12px;
+    padding: 10px 16px;
+    background: light-dark(rgba(220, 38, 38, 0.08), rgba(248, 113, 113, 0.12));
+    color: light-dark(#b91c1c, #fca5a5);
+    font-weight: 650;
+    transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.danger-btn:hover {
+    transform: translateY(-1px);
+}
+
 .ghost-btn,
 .icon-text-btn {
     text-decoration: none;
