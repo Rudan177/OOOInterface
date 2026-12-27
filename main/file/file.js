@@ -182,6 +182,7 @@
         await clearHandle();
         activeHandle = null;
         try {
+            localStorage.removeItem('oooProjectDirPrompted');
             localStorage.removeItem('oooProjectDirPromptVersion');
         } catch (e) {
             // 忽略存储不可用。

@@ -278,14 +278,18 @@ export const LocalFilesMixin = {
      */
     maybeShowProjectDirectoryPrompt() {
         if (this._projectDirPromptShown) return;
-        const promptKey = 'oooProjectDirPromptVersion';
-        let promptedVersion = null;
+        const promptKey = 'oooProjectDirPrompted';
+        const legacyPromptKey = 'oooProjectDirPromptVersion';
         try {
-            promptedVersion = localStorage.getItem(promptKey);
+            // 该引导只针对「首次安装」或「从没有本地目录功能的旧版升级」触发一次，后续版本更新不再重复。
+            if (localStorage.getItem(promptKey) === 'true') return;
+            if (localStorage.getItem(legacyPromptKey) !== null) {
+                localStorage.setItem(promptKey, 'true');
+                return;
+            }
         } catch (e) {
             return;
         }
-        if (promptedVersion === VERSION) return;
         this._projectDirPromptShown = true;
 
         const overlay = document.createElement('div');
@@ -304,7 +308,8 @@ export const LocalFilesMixin = {
 
         const closePrompt = () => {
             try {
-                localStorage.setItem(promptKey, VERSION);
+                localStorage.setItem(promptKey, 'true');
+                localStorage.removeItem(legacyPromptKey);
             } catch (e) {
                 // 存储不可用时只在本次会话内记住。
             }
@@ -438,6 +443,7 @@ export const LocalFilesMixin = {
         this.localProjectLayout = null;
         setCachedProjectHandle(null);
         try {
+            localStorage.removeItem('oooProjectDirPrompted');
             localStorage.removeItem('oooProjectDirPromptVersion');
         } catch (e) {
             // 忽略存储不可用。
