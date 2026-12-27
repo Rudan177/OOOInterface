@@ -175,7 +175,14 @@ showSettingsMenuInRightPanel (items, selected, hiddenSelect, skipAnimation) {
                     // 记录是否正在使用该主题。
                     const wasActive = self.settings.themeEnabled && self.settings.theme === key;
                     const deletingTheme = self.themes[key];
+                    const deletedEntry = self.settings.customThemes[idx];
                     self.settings.customThemes.splice(idx, 1);
+                    if (deletedEntry && deletedEntry.file) {
+                        self.removeLocalAsset(deletedEntry.file);
+                    } else {
+                        self.removeLocalAsset(`Themes/${key}.js`);
+                    }
+                    self.saveUserFile();
                     delete self.themes[key];
                     if (wasActive) {
                         // 删除的是当前正在使用的主题：彻底关闭主题并回退到默认外观。
@@ -248,10 +255,12 @@ showSettingsMenuInRightPanel (items, selected, hiddenSelect, skipAnimation) {
         plusBtn.className = 'upload-btn settings-plus-btn';
         plusBtn.textContent = '+';
         plusBtn.title = '导入自定义主题';
-        plusBtn.addEventListener('click', (e) => {
+        plusBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
             e.preventDefault();
-            document.getElementById('theme-upload').click();
+            if (await self.prepareLocalProjectForImport()) {
+                document.getElementById('theme-upload').click();
+            }
         });
         buttonContainer.appendChild(plusBtn);
         container.appendChild(buttonContainer);
@@ -593,8 +602,9 @@ showSettingsMenuInRightPanel (items, selected, hiddenSelect, skipAnimation) {
                         });
 
                         // 上传暗色 Logo 按钮点击事件。
-                        darkLogoBtn.addEventListener('click', (e) => {
+                        darkLogoBtn.addEventListener('click', async (e) => {
                             e.stopPropagation();
+                            if (!(await self.prepareLocalProjectForImport())) return;
                             // 设置当前正在上传暗色 Logo 的目标。
                             self._currentDarkLogoTarget = customLogo.name;
                             document.getElementById('dark-logo-upload').click();
@@ -1645,10 +1655,11 @@ showSettingsMenuInRightPanel (items, selected, hiddenSelect, skipAnimation) {
         plusBtn.textContent = '+';
         plusBtn.title = `上传自定义${menuType === 'font' ? '字体' : menuType === 'logo' ? 'Logo' : '壁纸'}`;
 
-        plusBtn.addEventListener('click', (e) => {
+        plusBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
             e.preventDefault();
 
+            if (!(await self.prepareLocalProjectForImport())) return;
             if (menuType === 'font') {
                 document.getElementById('font-upload').click();
             } else if (menuType === 'logo') {
@@ -1691,9 +1702,13 @@ showSettingsMenuInRightPanel (items, selected, hiddenSelect, skipAnimation) {
             clearAllBtn.title = '删除所有自定义壁纸';
             clearAllBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
+                (self.settings.customWallpapers || []).forEach(wp => {
+                    if (wp && wp.file) self.removeLocalAsset(wp.file);
+                });
                 self.settings.customWallpapers = [];
                 self.settings.wallpaperSeries = [];
                 self.settings.wallpaper = 'default';
+                self.saveUserFile();
                 self.saveSettings();
                 self.updateCustomWallpapersList();
                 self.applySettings();

@@ -203,6 +203,12 @@ export const WallpaperMixin = {
             return;
         }
 
+        const localResult = await this.writeLocalAsset('images', file.name, file);
+        if (localResult.cancelled) {
+            this.showNotification('已取消壁纸导入');
+            return;
+        }
+
         // Apple 的 .livp 是「heic 静帧 + mov 视频」的压缩包：
         // 静帧是 HEIC，Chrome 桌面端渲染不了，改从实况视频首帧取静帧。
         let liveVideoData = null;
@@ -232,11 +238,13 @@ export const WallpaperMixin = {
         // 视频本体另存成 data URL，包内条目的偏移信息从此没用了。
         if (format.live && !liveVideoData) delete format.live.videoData;
 
-        this.settings.customWallpapers.push({
+        const entry = {
             name: wallpaperName,
             data: wallpaperData,
             format,
-        });
+        };
+        if (localResult.path) entry.file = localResult.path;
+        this.settings.customWallpapers.push(entry);
 
         this.settings.wallpaper = wallpaperData;
         this.settings.persistentWallpaper = true;
@@ -254,6 +262,7 @@ export const WallpaperMixin = {
         this.checkThemeConsistency('wallpaper', wallpaperData);
 
         this.applySettings();
+        await this.saveUserFile();
         this.saveSettings();
         this.showNotification(`壁纸"${wallpaperName}"上传${describeWallpaperFormat(format)}`);
 
@@ -1029,16 +1038,20 @@ export const WallpaperMixin = {
             document.addEventListener('keydown', handleEsc);
         }, 0);
 
-        singleOption.addEventListener('click', (e) => {
+        singleOption.addEventListener('click', async (e) => {
             e.stopPropagation();
             closeSelector();
-            document.getElementById('wallpaper-upload').click();
+            if (await this.prepareLocalProjectForImport()) {
+                document.getElementById('wallpaper-upload').click();
+            }
         });
 
-        seriesOption.addEventListener('click', (e) => {
+        seriesOption.addEventListener('click', async (e) => {
             e.stopPropagation();
             closeSelector();
-            this.handleSeriesFolderImport();
+            if (await this.prepareLocalProjectForImport()) {
+                this.handleSeriesFolderImport();
+            }
         });
     },
     handleSeriesFolderImport() {
@@ -1299,7 +1312,7 @@ export const WallpaperMixin = {
 
         updateCount();
     },
-    batchImportWallpapers(files, seriesName) {
+    async batchImportWallpapers(files, seriesName) {
         const MAX_DIMENSION = 1280;
         const COMPRESS_QUALITY = 0.5;
         const BATCH_SIZE = 10;
@@ -1310,6 +1323,14 @@ export const WallpaperMixin = {
             this.showNotification('没有符合要求的图片');
             return;
         }
+
+        // 批量导入前先确认本地目录，用户取消时整批中止，避免逐张弹窗。
+        const prepared = await this.prepareLocalAssetWrite();
+        if (prepared.cancelled) {
+            this.showNotification('已取消壁纸导入');
+            return;
+        }
+        if (prepared.error) return;
 
         let totalImported = 0;
         let totalSkipped = 0;
@@ -1353,9 +1374,11 @@ export const WallpaperMixin = {
                 }
 
                 this.prepareSeriesWallpaper(file, wallpaperName, MAX_DIMENSION, COMPRESS_QUALITY)
-                    .then((entry) => {
+                    .then(async (entry) => {
                         if (storageFull) { onBatchDone(); return; }
 
+                        const localResult = await this.writeLocalAsset('images', file.name, file);
+                        if (localResult.path) entry.file = localResult.path;
                         this.settings.customWallpapers.push(entry);
                         allSeriesWallpapers.push(entry);
                         totalImported++;
@@ -1384,6 +1407,7 @@ export const WallpaperMixin = {
             this.checkThemeConsistency('wallpaper', this.settings.wallpaper);
 
             try {
+                this.saveUserFile();
                 this.saveSettings();
             } catch (e) {
                 console.error('保存设置失败:', e);
@@ -1619,11 +1643,13 @@ export const WallpaperMixin = {
         document.addEventListener('keydown', handleEsc);
     },
     deleteCustomWallpaper(index) {
-        const wallpaperName = this.settings.customWallpapers[index].name;
-        const wallpaperData = this.settings.customWallpapers[index].data;
+        const wallpaper = this.settings.customWallpapers[index];
+        const wallpaperName = wallpaper.name;
+        const wallpaperData = wallpaper.data;
 
         // 从设置中移除。
         this.settings.customWallpapers.splice(index, 1);
+        this.removeLocalAsset(wallpaper.file);
 
         // 如果当前使用的是被删除的壁纸，则切换回默认壁纸。
         if (this.settings.wallpaper === wallpaperData) {
@@ -1633,6 +1659,7 @@ export const WallpaperMixin = {
 
         // 更新自定义壁纸列表显示。
         this.updateCustomWallpapersList();
+        this.saveUserFile();
         this.saveSettings();
         this.showNotification('壁纸：删除');
     },

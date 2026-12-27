@@ -110,125 +110,75 @@ export const AssetsMixin = {
         }
         return bytes.buffer;
     },
-    handleFontUpload(file) {
+    async handleFontUpload(file) {
         if (!file) return;
 
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            const fontData = e.target.result;
-            const fontName = file.name.replace(/\.[^/.]+$/, ""); // 移除扩展名
+        const fontName = file.name.replace(/\.[^/.]+$/, ''); // 移除扩展名
 
-            // 检查是否已存在同名字体。
-            if (this.settings.customFonts.some(font => font.name === fontName)) {
-                this.showNotification(`字体"${fontName}"已存在`);
-                return;
-            }
-
-            try {
-                // 使用 ArrayBuffer 直接构造 FontFace，绕过 CSP 对 url() 的限制。
-                const buffer = this.dataUrlToArrayBuffer(fontData);
-                const fontFace = new FontFace(fontName, buffer);
-
-                fontFace.load().then((loadedFace) => {
-                    try {
-                        document.fonts.add(loadedFace);
-
-                        // 添加到自定义字体列表。
-                        this.settings.customFonts.push({
-                            name: fontName,
-                            data: fontData
-                        });
-
-                        // 更新自定义字体列表。
-                        this.updateCustomFontsList();
-
-                        // 自定义字体上传必然与主题字体不一致。
-                        this.checkThemeConsistency('font', fontName);
-
-                        this.saveSettings();
-                        this.showNotification(`字体"${fontName}"上传成功`);
-
-                        // 刷新右侧面板菜单（如果打开）。
-                        const rightPanelUpper = document.getElementById('right-panel-upper');
-                        if (rightPanelUpper && rightPanelUpper.querySelector('.settings-menu-container')) {
-                            const selected = document.getElementById('font-select-selected');
-                            const hiddenSelect = document.getElementById('font-select');
-                            const items = document.getElementById('font-select-items');
-                            this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
-                        }
-                    } catch (err) {
-                        console.error('字体上传后处理异常:', err);
-                        this.showNotification('字体上传处理出错: ' + err.message);
-                    }
-                }).catch((error) => {
-                    console.error('字体加载失败:', error);
-                    this.showNotification('字体加载失败');
-                });
-            } catch (error) {
-                console.error('字体解码失败:', error);
-                this.showNotification('字体文件格式不支持');
-            }
-        };
-
-        reader.onerror = () => {
-            this.showNotification('文件读取失败');
-        };
-
-        reader.readAsDataURL(file);
-    },
-    handleLogoUpload(file) {
-        if (!file) return;
-
-        // 检查文件大小（限制为 2MB）。
-        if (file.size > 2 * 1024 * 1024) {
-            this.showNotification('图片文件过大，请选择小于2MB的文件');
+        // 检查是否已存在同名字体。
+        if (this.settings.customFonts.some(font => font.name === fontName)) {
+            this.showNotification(`字体"${fontName}"已存在`);
             return;
         }
 
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            const logoData = e.target.result;
-            const logoName = file.name.replace(/\.[^/.]+$/, ""); // 移除扩展名
+        let fontData;
+        try {
+            fontData = await this.readFileAsDataUrl(file);
+        } catch (e) {
+            this.showNotification('文件读取失败');
+            return;
+        }
 
-            // 检查是否已存在同名 Logo。
-            if (this.settings.customLogos.some(logo => logo.name === logoName)) {
-                this.showNotification(`Logo"${logoName}"已存在`);
-                return;
-            }
+        let loadedFace;
+        try {
+            // 使用 ArrayBuffer 直接构造 FontFace，绕过 CSP 对 url() 的限制。
+            const buffer = this.dataUrlToArrayBuffer(fontData);
+            const fontFace = new FontFace(fontName, buffer);
+            loadedFace = await fontFace.load();
+        } catch (error) {
+            console.error('字体加载失败:', error);
+            this.showNotification('字体加载失败');
+            return;
+        }
 
-            // 添加到自定义 Logo 列表。
-            this.settings.customLogos.push({
-                name: logoName,
-                data: logoData,
-                darkData: null
-            });
+        const localResult = await this.writeLocalAsset('fonts', file.name, file);
+        if (localResult.cancelled) {
+            this.showNotification('已取消字体导入');
+            return;
+        }
 
-            // 更新自定义 Logo 列表显示。
-            this.updateCustomLogosList();
+        try {
+            document.fonts.add(loadedFace);
 
-            // 自定义 Logo 上传必然与主题 Logo 不一致。
-            this.checkThemeConsistency('logo', logoName);
+            // 添加到自定义字体列表。
+            const entry = { name: fontName, data: fontData };
+            if (localResult.path) entry.file = localResult.path;
+            this.settings.customFonts.push(entry);
 
+            // 更新自定义字体列表。
+            this.updateCustomFontsList();
+
+            // 自定义字体上传必然与主题字体不一致。
+            this.checkThemeConsistency('font', fontName);
+
+            await this.saveUserFile();
             this.saveSettings();
-            this.showNotification(`Logo"${logoName}"上传成功`);
+            this.showNotification(`字体"${fontName}"上传成功`);
 
             // 刷新右侧面板菜单（如果打开）。
             const rightPanelUpper = document.getElementById('right-panel-upper');
             if (rightPanelUpper && rightPanelUpper.querySelector('.settings-menu-container')) {
-                const selected = document.getElementById('logo-select-selected');
-                const hiddenSelect = document.getElementById('logo-select');
-                const items = document.getElementById('logo-select-items');
+                const selected = document.getElementById('font-select-selected');
+                const hiddenSelect = document.getElementById('font-select');
+                const items = document.getElementById('font-select-items');
                 this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
             }
-        };
-
-        reader.onerror = () => {
-            this.showNotification('文件读取失败');
-        };
-
-        reader.readAsDataURL(file);
+        } catch (err) {
+            console.error('字体上传后处理异常:', err);
+            this.showNotification('字体上传处理出错: ' + err.message);
+        }
     },
-    handleDarkLogoUpload(file) {
+    async handleLogoUpload(file) {
         if (!file) return;
 
         // 检查文件大小（限制为 2MB）。
@@ -237,43 +187,116 @@ export const AssetsMixin = {
             return;
         }
 
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            const darkLogoData = e.target.result;
+        const logoName = file.name.replace(/\.[^/.]+$/, ''); // 移除扩展名
 
-            // 优先使用 _currentDarkLogoTarget，否则使用当前选中的 Logo。
-            const targetLogoName = this._currentDarkLogoTarget || this.settings.logo;
+        // 检查是否已存在同名 Logo。
+        if (this.settings.customLogos.some(logo => logo.name === logoName)) {
+            this.showNotification(`Logo"${logoName}"已存在`);
+            return;
+        }
 
-            // 查找目标自定义 Logo。
-            const customLogo = this.settings.customLogos.find(logo => logo.name === targetLogoName);
-            if (customLogo) {
-                customLogo.darkData = darkLogoData;
-                this.saveSettings();
-                this.applyLogo();
-                this.showNotification('暗色Logo上传');
-
-                // 刷新右侧面板以更新按钮文字。
-                const rightPanelUpper = document.getElementById('right-panel-upper');
-                if (rightPanelUpper && rightPanelUpper.querySelector('.settings-menu-container')) {
-                    const selected = document.getElementById('logo-select-selected');
-                    const hiddenSelect = document.getElementById('logo-select');
-                    const items = document.getElementById('logo-select-items');
-                    if (selected && hiddenSelect && items) {
-                        this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
-                    }
-                }
-            } else {
-                this.showNotification('请先选择一个Logo');
-            }
-
-            // 清除临时目标。
-            this._currentDarkLogoTarget = null;
-        };
-        reader.onerror = () => {
+        let logoData;
+        try {
+            logoData = await this.readFileAsDataUrl(file);
+        } catch (e) {
             this.showNotification('文件读取失败');
-        };
+            return;
+        }
 
-        reader.readAsDataURL(file);
+        const localResult = await this.writeLocalAsset('images', file.name, file);
+        if (localResult.cancelled) {
+            this.showNotification('已取消 Logo 导入');
+            return;
+        }
+
+        // 添加到自定义 Logo 列表。
+        const entry = {
+            name: logoName,
+            data: logoData,
+            darkData: null
+        };
+        if (localResult.path) entry.file = localResult.path;
+        this.settings.customLogos.push(entry);
+
+        // 更新自定义 Logo 列表显示。
+        this.updateCustomLogosList();
+
+        // 自定义 Logo 上传必然与主题 Logo 不一致。
+        this.checkThemeConsistency('logo', logoName);
+
+        await this.saveUserFile();
+        this.saveSettings();
+        this.showNotification(`Logo"${logoName}"上传成功`);
+
+        // 刷新右侧面板菜单（如果打开）。
+        const rightPanelUpper = document.getElementById('right-panel-upper');
+        if (rightPanelUpper && rightPanelUpper.querySelector('.settings-menu-container')) {
+            const selected = document.getElementById('logo-select-selected');
+            const hiddenSelect = document.getElementById('logo-select');
+            const items = document.getElementById('logo-select-items');
+            this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
+        }
+    },
+    async handleDarkLogoUpload(file) {
+        if (!file) return;
+
+        // 检查文件大小（限制为 2MB）。
+        if (file.size > 2 * 1024 * 1024) {
+            this.showNotification('图片文件过大，请选择小于2MB的文件');
+            this._currentDarkLogoTarget = null;
+            return;
+        }
+
+        // 优先使用 _currentDarkLogoTarget，否则使用当前选中的 Logo。
+        const targetLogoName = this._currentDarkLogoTarget || this.settings.logo;
+        const customLogo = this.settings.customLogos.find(logo => logo.name === targetLogoName);
+        if (!customLogo) {
+            this.showNotification('请先选择一个Logo');
+            this._currentDarkLogoTarget = null;
+            return;
+        }
+
+        let darkLogoData;
+        try {
+            darkLogoData = await this.readFileAsDataUrl(file);
+        } catch (e) {
+            this.showNotification('文件读取失败');
+            this._currentDarkLogoTarget = null;
+            return;
+        }
+
+        const extMatch = file.name.match(/\.[^/.]+$/);
+        const ext = extMatch ? extMatch[0] : '.png';
+        const baseName = customLogo.file
+            ? customLogo.file.split('/').pop().replace(/\.[^/.]+$/, '')
+            : customLogo.name;
+        const localResult = await this.writeLocalAsset('images', `${baseName}-dark${ext}`, file);
+        if (localResult.cancelled) {
+            this.showNotification('已取消暗色 Logo 导入');
+            this._currentDarkLogoTarget = null;
+            return;
+        }
+
+        customLogo.darkData = darkLogoData;
+        if (localResult.path) customLogo.darkFile = localResult.path;
+        await this.saveUserFile();
+        this.saveSettings();
+        this.applyLogo();
+        this.showNotification('暗色Logo上传');
+
+        // 刷新右侧面板以更新按钮文字。
+        const rightPanelUpper = document.getElementById('right-panel-upper');
+        if (rightPanelUpper && rightPanelUpper.querySelector('.settings-menu-container')) {
+            const selected = document.getElementById('logo-select-selected');
+            const hiddenSelect = document.getElementById('logo-select');
+            const items = document.getElementById('logo-select-items');
+            if (selected && hiddenSelect && items) {
+                this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
+            }
+        }
+
+        // 清除临时目标。
+        this._currentDarkLogoTarget = null;
     },
     // File 入口，实现位于 compressImageBytes。
     compressImage(file, maxWidth, maxHeight, quality) {
@@ -376,10 +399,13 @@ export const AssetsMixin = {
         this.rebindCustomSelectItems();
     },
     deleteCustomLogo(index) {
-        const logoName = this.settings.customLogos[index].name;
+        const logo = this.settings.customLogos[index];
+        const logoName = logo.name;
 
         // 从设置中移除。
         this.settings.customLogos.splice(index, 1);
+        this.removeLocalAsset(logo.file);
+        this.removeLocalAsset(logo.darkFile);
 
         // 当前使用的 Logo 被删除时切换回默认 Logo。
         if (this.settings.logo === logoName) {
@@ -389,14 +415,17 @@ export const AssetsMixin = {
 
         // 更新自定义 Logo 列表显示（会自动清理 DOM）。
         this.updateCustomLogosList();
+        this.saveUserFile();
         this.saveSettings();
         this.showNotification('自定义Logo删除');
     },
     deleteCustomFont(index) {
-        const fontName = this.settings.customFonts[index].name;
+        const font = this.settings.customFonts[index];
+        const fontName = font.name;
 
         // 从设置中移除。
         this.settings.customFonts.splice(index, 1);
+        this.removeLocalAsset(font.file);
 
         // 从 document.fonts 中移除对应的 FontFace。
         for (const face of document.fonts) {
@@ -414,6 +443,7 @@ export const AssetsMixin = {
 
         // 更新自定义字体列表显示。
         this.updateCustomFontsList();
+        this.saveUserFile();
         this.saveSettings();
         this.showNotification('字体已删除');
     },
@@ -460,6 +490,8 @@ export const AssetsMixin = {
         }
     },
     uploadDarkLogo(index) {
+        const customLogo = this.settings.customLogos[index];
+        if (!customLogo) return;
         const fileInput = document.createElement('input');
         fileInput.type = 'file';
         fileInput.accept = 'image/*';
@@ -476,33 +508,10 @@ export const AssetsMixin = {
 
         fileInput.addEventListener('change', (e) => {
             const file = e.target.files[0];
-            if (!file) {
-                removeFileInput();
-                return;
-            }
-
-            // 检查文件大小（限制为 2MB）。
-            if (file.size > 2 * 1024 * 1024) {
-                this.showNotification('图片文件过大，请选择小于2MB的文件');
-                removeFileInput();
-                return;
-            }
-
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                const darkLogoData = e.target.result;
-                this.settings.customLogos[index].darkData = darkLogoData;
-                this.saveSettings();
-                this.applyLogo();
-                this.updateCustomLogosList();
-                this.showNotification('暗色Logo上传');
-            };
-            reader.onerror = () => {
-                this.showNotification('文件读取失败');
-            };
-
-            reader.readAsDataURL(file);
             removeFileInput();
+            if (!file) return;
+            this._currentDarkLogoTarget = customLogo.name;
+            this.handleDarkLogoUpload(file);
         });
 
         // 用户取消选择时也移除输入元素。
@@ -512,7 +521,14 @@ export const AssetsMixin = {
         fileInput.click();
     },
     deleteDarkLogo(index) {
-        this.settings.customLogos[index].darkData = null;
+        const customLogo = this.settings.customLogos[index];
+        if (!customLogo) return;
+        customLogo.darkData = null;
+        if (customLogo.darkFile) {
+            this.removeLocalAsset(customLogo.darkFile);
+            delete customLogo.darkFile;
+        }
+        this.saveUserFile();
         this.saveSettings();
         this.applyLogo();
         this.updateCustomLogosList();

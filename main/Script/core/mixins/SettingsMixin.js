@@ -138,6 +138,10 @@ export const SettingsMixin = {
                 }
             }
         }
+        if (!savedSettings) {
+            // 存储为空时优先从项目根目录的 config.json 恢复用户设置。
+            savedSettings = await this.loadConfigFallback();
+        }
 
         if (savedSettings) {
             try {
@@ -427,6 +431,8 @@ export const SettingsMixin = {
                 this.showNotification('保存设置失败');
             }
         }
+        // 每次设置变更都同步写入项目根目录的 config.json。
+        this.saveLocalConfig(settingsToSave);
     },
     setupSettingsSync() {
         try {

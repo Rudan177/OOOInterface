@@ -73,13 +73,19 @@ export class OOOInterface {
         // 主题系统状态
         this.themes = {};           // { key: themeObject }
         this.themeOverrides = null; // { logo, font, wallpaper } 当前主题的覆盖配置
-        this.builtinThemeKeys = new Set(); // themes.json 中登记的内置主题 key
+        this.builtinThemeKeys = new Set(); // userfile.json 中登记的内置主题 key
+        this.localProjectHandle = null; // 已授权的本地项目根目录句柄
+        this.localProjectLayout = null; // { root, contentRoot } 目录结构
+        this.userFileData = null; // file/userfile.json 的当前快照
+        this.builtinThemeFiles = []; // 内置主题文件名列表
 
         this.init();
     }
 
     async init() {
         await this.loadSettings();
+
+        await this.initLocalFiles();
 
         if (this.settings.engineLocked) {
             const savedEngine = localStorage.getItem('oooEngineLocked');
@@ -552,6 +558,10 @@ export class OOOInterface {
 
         // 设置弹窗事件
         document.getElementById('close-modal').addEventListener('click', () => this.closeSettings());
+        const localDirBtn = document.getElementById('local-dir-btn');
+        if (localDirBtn) {
+            localDirBtn.addEventListener('click', () => this.connectLocalProject());
+        }
         document.getElementById('export-settings-btn').addEventListener('click', () => this.exportSettingsAsMarkdown());
         document.getElementById('import-settings-btn').addEventListener('click', () => {
             const input = document.createElement('input');

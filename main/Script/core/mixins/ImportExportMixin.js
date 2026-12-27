@@ -54,6 +54,7 @@ importSettingsFromMarkdown (file) {
 
             // 写入并立即保存。
             self.settings = settings;
+            self.saveUserFile();
             self.saveSettings();
             self.applySettings();
             self.showNotification('配置导入成功，已刷新页面');

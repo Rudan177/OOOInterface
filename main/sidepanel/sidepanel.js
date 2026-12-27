@@ -18,6 +18,7 @@ import { UpgradeToolWidget } from '../Script/core/widgets/UpgradeToolWidget.js';
 // 出厂默认设置：与主页面共用 settings-defaults.js 中的默认值。
 import { DEFAULT_SETTINGS } from '../Script/core/settings-defaults.js';
 import { SYNC_KEYS } from '../Script/core/storage-sync.js';
+import { writeLocalConfig } from '../Script/core/local-files.js';
 // 小组件类型表与尺寸辅助函数：与主页面共用 widget-types.js。
 import { getWidgetAllowedSizes, normalizeWidgetSize } from '../Script/core/widgets/widget-types.js';
 // 翻译语言表与解析函数：与主页面共用 translate-shared.js。
@@ -102,6 +103,7 @@ import { resolveTranslateLanguage, resolveLanguagePair } from '../Script/core/tr
         } catch (error) {
             console.warn('侧边栏面板: 保存设置失败:', error);
         }
+        writeLocalConfig(settings);
     }
 
     // ---------- 提示浮层（小组件 saveWidgetData/showNotification 的面板版） ----------

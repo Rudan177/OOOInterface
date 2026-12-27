@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：dbad576113909cee    模块数：16
+// 源码指纹：476383f922be6c17    模块数：17
 // 入口：main/sidepanel/sidepanel.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -4037,6 +4037,181 @@ const SYNC_KEYS = [
     'widgetPanel', 'wallpaper', 'wallpaperUrl'
 ];
 
+// ---------- main/Script/core/local-files.js ----------
+/**
+ * 本地项目目录读写：通过 File System Access API 保存项目根目录句柄，并将导入资源、userfile.json 与 config.json 写入磁盘。
+ * 写入统一排队，避免连续设置变更时多次写入交叉覆盖同一文件。
+ */
+
+const DB_NAME = 'oooInterfaceLocalFiles';
+const DB_STORE = 'handles';
+const PROJECT_HANDLE_KEY = 'projectDirectory';
+
+const DEFAULT_THEME_FILES = ['default.js', 'LTS5.3.js', 'classic.js', 'lty.js', 'isolation.js'];
+
+let cachedProjectHandle = null;
+let writeQueue = Promise.resolve();
+
+function enqueueWrite(task) {
+    const run = writeQueue.then(task, task);
+    writeQueue = run.catch(() => {});
+    return run;
+}
+
+function openHandleDb() {
+    return new Promise((resolve, reject) => {
+        if (typeof indexedDB === 'undefined') {
+            reject(new Error('IndexedDB 不可用'));
+            return;
+        }
+        const request = indexedDB.open(DB_NAME, 1);
+        request.onupgradeneeded = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains(DB_STORE)) {
+                db.createObjectStore(DB_STORE);
+            }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+function setCachedProjectHandle(handle) {
+    cachedProjectHandle = handle || null;
+}
+
+async function loadStoredProjectHandle() {
+    if (cachedProjectHandle) return cachedProjectHandle;
+    try {
+        const db = await openHandleDb();
+        const handle = await new Promise((resolve, reject) => {
+            const tx = db.transaction(DB_STORE, 'readonly');
+            const request = tx.objectStore(DB_STORE).get(PROJECT_HANDLE_KEY);
+            request.onsuccess = () => resolve(request.result || null);
+            request.onerror = () => reject(request.error);
+        });
+        db.close();
+        if (handle) cachedProjectHandle = handle;
+        return handle || null;
+    } catch (e) {
+        return null;
+    }
+}
+
+async function storeProjectHandle(handle) {
+    cachedProjectHandle = handle || null;
+    try {
+        const db = await openHandleDb();
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction(DB_STORE, 'readwrite');
+            const request = tx.objectStore(DB_STORE).put(handle, PROJECT_HANDLE_KEY);
+            request.onsuccess = () => resolve();
+            request.onerror = () => reject(request.error);
+        });
+        db.close();
+    } catch (e) {
+        console.warn('保存本地目录句柄失败:', e);
+    }
+}
+
+async function hasDirectoryPermission(handle, mode = 'readwrite') {
+    if (!handle || typeof handle.queryPermission !== 'function') return false;
+    try {
+        const state = await handle.queryPermission({ mode });
+        return state === 'granted';
+    } catch (e) {
+        return false;
+    }
+}
+
+async function requestDirectoryPermission(handle, mode = 'readwrite') {
+    if (!handle) return false;
+    try {
+        if (typeof handle.queryPermission === 'function') {
+            const state = await handle.queryPermission({ mode });
+            if (state === 'granted') return true;
+            if (state === 'denied') return false;
+        }
+        if (typeof handle.requestPermission !== 'function') return false;
+        const result = await handle.requestPermission({ mode });
+        return result === 'granted';
+    } catch (e) {
+        return false;
+    }
+}
+
+/**
+ * 解析项目目录结构：根目录保存 config.json 与 file/userfile.json，页面资源写入 main 下的 images、fonts、Themes。
+ * @returns {Promise<{root: FileSystemDirectoryHandle, contentRoot: FileSystemDirectoryHandle}|null>}
+ */
+async function resolveProjectLayout(dirHandle) {
+    if (!dirHandle) return null;
+    try {
+        const contentRoot = await dirHandle.getDirectoryHandle('main');
+        return { root: dirHandle, contentRoot };
+    } catch (e) {
+        return null;
+    }
+}
+
+function writeFileToDirectory(dirHandle, relativePath, content) {
+    const parts = String(relativePath).split('/').filter(Boolean);
+    const fileName = parts.pop();
+    return enqueueWrite(async () => {
+        let dir = dirHandle;
+        for (const part of parts) {
+            dir = await dir.getDirectoryHandle(part, { create: true });
+        }
+        const fileHandle = await dir.getFileHandle(fileName, { create: true });
+        const writable = await fileHandle.createWritable();
+        await writable.write(content);
+        await writable.close();
+        return relativePath;
+    });
+}
+
+function removeFileFromDirectory(dirHandle, relativePath) {
+    const parts = String(relativePath).split('/').filter(Boolean);
+    const fileName = parts.pop();
+    if (!fileName) return Promise.resolve(false);
+    return enqueueWrite(async () => {
+        let dir = dirHandle;
+        for (const part of parts) {
+            dir = await dir.getDirectoryHandle(part);
+        }
+        await dir.removeEntry(fileName);
+        return true;
+    });
+}
+
+function serializeJson(data) {
+    return JSON.stringify(data, null, 2) + '\n';
+}
+
+async function writeProjectUserFile(rootHandle, data) {
+    return writeFileToDirectory(rootHandle, 'file/userfile.json', serializeJson(data));
+}
+
+async function writeProjectConfig(rootHandle, settings) {
+    return writeFileToDirectory(rootHandle, 'config.json', serializeJson(settings));
+}
+
+/**
+ * 设置保存时回写 config.json；未授权目录时静默跳过，不阻塞设置主流程。
+ */
+async function writeLocalConfig(settings) {
+    try {
+        const handle = await loadStoredProjectHandle();
+        if (!handle) return false;
+        if (!(await hasDirectoryPermission(handle))) return false;
+        await writeProjectConfig(handle, settings);
+        return true;
+    } catch (e) {
+        console.warn('写入 config.json 失败:', e);
+        return false;
+    }
+}
+
 // ---------- main/Script/core/widgets/widget-types.js ----------
 /**
  * 小组件类型表与尺寸辅助函数，主页面与侧边栏面板共用。
@@ -4151,6 +4326,7 @@ const getColorConfigBase = getColorConfig; // [bundled] import { getColorConfig 
 // 出厂默认设置：与主页面共用 settings-defaults.js 中的默认值。
 // [bundled] import { … } from '../Script/core/settings-defaults.js'
 // [bundled] import { … } from '../Script/core/storage-sync.js'
+// [bundled] import { … } from '../Script/core/local-files.js'
 // 小组件类型表与尺寸辅助函数：与主页面共用 widget-types.js。
 // [bundled] import { … } from '../Script/core/widgets/widget-types.js'
 // 翻译语言表与解析函数：与主页面共用 translate-shared.js。
@@ -4235,6 +4411,7 @@ const getColorConfigBase = getColorConfig; // [bundled] import { getColorConfig 
         } catch (error) {
             console.warn('侧边栏面板: 保存设置失败:', error);
         }
+        writeLocalConfig(settings);
     }
 
     // ---------- 提示浮层（小组件 saveWidgetData/showNotification 的面板版） ----------

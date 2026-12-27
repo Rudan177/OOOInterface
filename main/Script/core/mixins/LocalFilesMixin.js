@@ -1,0 +1,340 @@
+/**
+ * 本地文件存储：选择项目根目录，把导入的 Logo、壁纸、字体、主题实时写入 main 下对应目录，
+ * 并维护根目录的 file/userfile.json 与 config.json。
+ * 由 main.js 通过 Object.assign 挂载到 OOOInterface.prototype。
+ */
+
+import {
+    DEFAULT_THEME_FILES,
+    setCachedProjectHandle,
+    loadStoredProjectHandle,
+    storeProjectHandle,
+    hasDirectoryPermission,
+    requestDirectoryPermission,
+    resolveProjectLayout,
+    writeFileToDirectory,
+    removeFileFromDirectory,
+    writeProjectUserFile,
+    writeProjectConfig,
+} from '../local-files.js';
+
+const USER_FILE_URL = new URL('../file/userfile.json', document.baseURI).href;
+const CONFIG_FILE_URL = new URL('../config.json', document.baseURI).href;
+
+function normalizeUserFile(data) {
+    const source = data && typeof data === 'object' ? data : {};
+    const themes = Array.isArray(source.themes)
+        ? source.themes.filter(name => typeof name === 'string' && name)
+        : [];
+    return {
+        version: 1,
+        themes: themes.length ? themes : DEFAULT_THEME_FILES.slice(),
+        customThemes: Array.isArray(source.customThemes) ? source.customThemes : [],
+        customLogos: Array.isArray(source.customLogos) ? source.customLogos : [],
+        customFonts: Array.isArray(source.customFonts) ? source.customFonts : [],
+        customWallpapers: Array.isArray(source.customWallpapers) ? source.customWallpapers : []
+    };
+}
+
+function sanitizeFileName(name) {
+    return String(name || '').replace(/[\\/:*?"<>|]/g, '_');
+}
+
+export const LocalFilesMixin = {
+    async initLocalFiles() {
+        const handle = await loadStoredProjectHandle();
+        if (handle) {
+            this.localProjectHandle = handle;
+            if (await hasDirectoryPermission(handle)) {
+                const layout = await resolveProjectLayout(handle);
+                if (layout) {
+                    this.localProjectLayout = layout;
+                    setCachedProjectHandle(handle);
+                }
+            }
+        }
+
+        let userFile = normalizeUserFile(null);
+        try {
+            const response = await fetch(USER_FILE_URL, { cache: 'no-store' });
+            if (response.ok) {
+                userFile = normalizeUserFile(await response.json());
+            }
+        } catch (e) {
+            console.warn('userfile.json 加载失败，使用默认主题清单:', e);
+        }
+        this.userFileData = userFile;
+        this.builtinThemeFiles = userFile.themes.slice();
+        await this.mergeUserFileEntries(userFile);
+    },
+    async mergeUserFileEntries(userFile) {
+        const mergeList = async (settingsKey, items, idField, hydrate) => {
+            if (!Array.isArray(this.settings[settingsKey])) {
+                this.settings[settingsKey] = [];
+            }
+            const list = this.settings[settingsKey];
+            for (const raw of items) {
+                if (!raw || typeof raw !== 'object' || !raw[idField]) continue;
+                let entry = list.find(item => item && item[idField] === raw[idField]);
+                if (!entry) {
+                    entry = JSON.parse(JSON.stringify(raw));
+                    list.push(entry);
+                } else {
+                    ['file', 'darkFile', 'format'].forEach(field => {
+                        if (raw[field] && !entry[field]) entry[field] = raw[field];
+                    });
+                    if (!entry.data && raw.data) entry.data = raw.data;
+                    if (!entry.darkData && raw.darkData) entry.darkData = raw.darkData;
+                }
+                if (hydrate && !entry.data && entry.file) {
+                    await hydrate(entry);
+                }
+            }
+        };
+
+        const hydrateAsset = async (entry) => {
+            try {
+                const url = new URL(entry.file, document.baseURI).href;
+                const response = await fetch(url);
+                if (!response.ok) return;
+                entry.data = await this.blobToDataUrl(await response.blob());
+            } catch (e) {
+                console.warn('本地资源读取失败:', entry.file, e);
+            }
+        };
+
+        await mergeList('customLogos', userFile.customLogos, 'name', async (entry) => {
+            await hydrateAsset(entry);
+            if (!entry.darkData && entry.darkFile) {
+                try {
+                    const url = new URL(entry.darkFile, document.baseURI).href;
+                    const response = await fetch(url);
+                    if (response.ok) entry.darkData = await this.blobToDataUrl(await response.blob());
+                } catch (e) {
+                    console.warn('本地暗色 Logo 读取失败:', entry.darkFile, e);
+                }
+            }
+        });
+        await mergeList('customFonts', userFile.customFonts, 'name', hydrateAsset);
+        await mergeList('customWallpapers', userFile.customWallpapers, 'name', hydrateAsset);
+        await mergeList('customThemes', userFile.customThemes, 'key', async (entry) => {
+            if (entry.data) return;
+            try {
+                const url = new URL(entry.file || `Themes/${entry.key}.js`, document.baseURI).href;
+                const mod = await import(url);
+                if (mod && mod.default) entry.data = mod.default;
+            } catch (e) {
+                console.warn('本地主题读取失败:', entry.key, e);
+            }
+        });
+
+        // 只保留结构完整的自定义主题，避免损坏条目进入主题列表。
+        this.settings.customThemes = this.settings.customThemes.filter(ct =>
+            ct && ct.key && ct.data && ct.data.info && ct.data.details
+        );
+    },
+    blobToDataUrl(blob) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(reader.error || new Error('读取失败'));
+            reader.readAsDataURL(blob);
+        });
+    },
+    readFileAsDataUrl(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = (e) => resolve(e.target.result);
+            reader.onerror = () => reject(new Error('文件读取失败'));
+            reader.readAsDataURL(file);
+        });
+    },
+    async loadConfigFallback() {
+        try {
+            const response = await fetch(CONFIG_FILE_URL, { cache: 'no-store' });
+            if (!response.ok) return null;
+            const data = await response.json();
+            return data && typeof data === 'object' ? data : null;
+        } catch (e) {
+            return null;
+        }
+    },
+    buildUserFileSnapshot() {
+        const themes = (this.builtinThemeFiles && this.builtinThemeFiles.length)
+            ? this.builtinThemeFiles.slice()
+            : (this.userFileData && this.userFileData.themes ? this.userFileData.themes.slice() : DEFAULT_THEME_FILES.slice());
+        const cloneList = (list) => (Array.isArray(list) ? JSON.parse(JSON.stringify(list)) : []);
+        return {
+            version: 1,
+            themes,
+            customThemes: cloneList(this.settings.customThemes),
+            customLogos: cloneList(this.settings.customLogos),
+            customFonts: cloneList(this.settings.customFonts),
+            customWallpapers: cloneList(this.settings.customWallpapers)
+        };
+    },
+    async saveUserFile() {
+        const snapshot = this.buildUserFileSnapshot();
+        this.userFileData = snapshot;
+        try {
+            let handle = this.localProjectHandle;
+            if (!handle) handle = await loadStoredProjectHandle();
+            if (!handle) return false;
+            if (!(await hasDirectoryPermission(handle))) return false;
+            await writeProjectUserFile(handle, snapshot);
+            return true;
+        } catch (e) {
+            console.warn('写入 userfile.json 失败:', e);
+            return false;
+        }
+    },
+    saveLocalConfig(settings) {
+        if (!this.localProjectLayout || !this.localProjectHandle) return Promise.resolve(false);
+        return writeProjectConfig(this.localProjectHandle, settings).catch(error => {
+            console.warn('写入 config.json 失败:', error);
+            return false;
+        });
+    },
+    async openProjectDirectory(forcePicker) {
+        if (typeof window.showDirectoryPicker !== 'function') {
+            return { status: 'unsupported' };
+        }
+
+        if (!forcePicker) {
+            const existing = this.localProjectHandle || await loadStoredProjectHandle();
+            if (existing) {
+                const permitted = await hasDirectoryPermission(existing)
+                    || await requestDirectoryPermission(existing);
+                if (permitted) {
+                    const layout = this.localProjectLayout || await resolveProjectLayout(existing);
+                    if (layout) {
+                        this.localProjectHandle = existing;
+                        this.localProjectLayout = layout;
+                        setCachedProjectHandle(existing);
+                        return { status: 'ok', handle: existing, layout };
+                    }
+                }
+            }
+        }
+
+        let handle;
+        try {
+            handle = await window.showDirectoryPicker({
+                id: 'ooo-interface-project',
+                mode: 'readwrite'
+            });
+        } catch (error) {
+            if (error && error.name === 'AbortError') {
+                return { status: 'cancelled' };
+            }
+            return { status: 'error', error };
+        }
+
+        const layout = await resolveProjectLayout(handle);
+        if (!layout) {
+            return { status: 'invalid' };
+        }
+
+        this.localProjectHandle = handle;
+        this.localProjectLayout = layout;
+        setCachedProjectHandle(handle);
+        await storeProjectHandle(handle);
+        return { status: 'ok', handle, layout, newlyConnected: true };
+    },
+    async connectLocalProject() {
+        const result = await this.openProjectDirectory(true);
+        if (result.status === 'unsupported') {
+            this.showNotification('当前浏览器不支持直接写入本地文件夹');
+            return false;
+        }
+        if (result.status === 'cancelled') return false;
+        if (result.status === 'invalid') {
+            this.showNotification('请选择扩展项目根目录（包含 main 文件夹）');
+            return false;
+        }
+        if (result.status !== 'ok') {
+            this.showNotification('选择本地目录失败');
+            return false;
+        }
+        await this.saveLocalConfig(this.settings);
+        await this.saveUserFile();
+        this.showNotification('已连接本地目录：' + result.handle.name);
+        return true;
+    },
+    async prepareLocalProjectForImport() {
+        const result = await this.openProjectDirectory(false);
+        if (result.status === 'unsupported') return true;
+        if (result.status === 'cancelled') return false;
+        if (result.status === 'invalid') {
+            this.showNotification('请选择扩展项目根目录（包含 main 文件夹）');
+            return false;
+        }
+        if (result.status !== 'ok') {
+            this.showNotification('无法访问本地项目目录');
+            return false;
+        }
+        if (result.newlyConnected) {
+            await this.saveLocalConfig(this.settings);
+            await this.saveUserFile();
+        }
+        return true;
+    },
+    async prepareLocalAssetWrite() {
+        const result = await this.openProjectDirectory(false);
+        if (result.status === 'unsupported') {
+            return { ok: false, unsupported: true };
+        }
+        if (result.status === 'cancelled') {
+            return { ok: false, cancelled: true };
+        }
+        if (result.status === 'invalid') {
+            this.showNotification('请选择扩展项目根目录（包含 main 文件夹）');
+            return { ok: false, cancelled: true };
+        }
+        if (result.status !== 'ok') {
+            this.showNotification('无法访问本地项目目录');
+            return { ok: false, error: true };
+        }
+        if (result.newlyConnected) {
+            await this.saveLocalConfig(this.settings);
+        }
+        return { ok: true, layout: result.layout, handle: result.handle };
+    },
+    /**
+     * 将导入文件实时写入项目 main 下的目标文件夹。
+     * @returns {Promise<{written: boolean, path?: string|null, cancelled?: boolean, unsupported?: boolean, error?: boolean}>}
+     */
+    async writeLocalAsset(folder, fileName, content) {
+        const prepared = await this.prepareLocalAssetWrite();
+        if (!prepared.ok) return prepared;
+
+        const safeName = sanitizeFileName(fileName);
+        if (!safeName) return { written: false, error: true };
+        const relativePath = `${folder}/${safeName}`;
+        try {
+            await writeFileToDirectory(prepared.layout.contentRoot, relativePath, content);
+            return { written: true, path: relativePath };
+        } catch (error) {
+            console.warn('写入本地资源失败:', relativePath, error);
+            this.showNotification('写入本地文件夹失败');
+            return { written: false, error: true };
+        }
+    },
+    async removeLocalAsset(relativePath) {
+        if (!relativePath) return false;
+        try {
+            let handle = this.localProjectHandle;
+            if (!handle) handle = await loadStoredProjectHandle();
+            if (!handle || !(await hasDirectoryPermission(handle))) return false;
+            const layout = this.localProjectLayout || await resolveProjectLayout(handle);
+            if (!layout) return false;
+            await removeFileFromDirectory(layout.contentRoot, relativePath);
+            return true;
+        } catch (e) {
+            if (!e || e.name !== 'NotFoundError') {
+                console.warn('删除本地资源失败:', relativePath, e);
+            }
+            return false;
+        }
+    }
+};

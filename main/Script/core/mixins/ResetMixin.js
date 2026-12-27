@@ -8,6 +8,7 @@ export const ResetMixin = {
         this.settings = JSON.parse(JSON.stringify(this.defaultSettings));
         this.userChangedLogo = false;
         this.applySettings();
+        this.saveUserFile();
         this.saveSettings();
 
         // 重置欢迎界面状态。

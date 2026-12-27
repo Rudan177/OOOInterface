@@ -20,6 +20,7 @@ import { ContextMenuMixin } from './mixins/ContextMenuMixin.js';
 import { VisualEffectsMixin } from './mixins/VisualEffectsMixin.js';
 import { CustomSelectMixin } from './mixins/CustomSelectMixin.js';
 import { ThemeMixin } from './mixins/ThemeMixin.js';
+import { LocalFilesMixin } from './mixins/LocalFilesMixin.js';
 import { ColorMixin } from './mixins/ColorMixin.js';
 import { StatusBarMixin } from './mixins/StatusBarMixin.js';
 import { NotificationsMixin } from './mixins/NotificationsMixin.js';
@@ -49,6 +50,7 @@ const MIXINS = [
     VisualEffectsMixin,
     CustomSelectMixin,
     ThemeMixin,
+    LocalFilesMixin,
     ColorMixin,
     StatusBarMixin,
     NotificationsMixin,

@@ -4,21 +4,16 @@
  */
 
 import { afterLoad } from '../first-paint.js';
+import { DEFAULT_THEME_FILES } from '../local-files.js';
 
 export const ThemeMixin = {
     async loadThemes() {
         this.themes = {};
-        let fileNames = [];
-
-        try {
-            const response = await fetch('Themes/themes.json');
-            if (response.ok) {
-                const data = await response.json();
-                fileNames = Array.isArray(data.themes) ? data.themes : [];
-            }
-        } catch (e) {
-            console.warn('themes.json 加载失败:', e);
-        }
+        const userThemes = this.userFileData && Array.isArray(this.userFileData.themes)
+            ? this.userFileData.themes.filter(name => typeof name === 'string' && name)
+            : [];
+        const fileNames = userThemes.length ? userThemes : DEFAULT_THEME_FILES.slice();
+        this.builtinThemeFiles = fileNames.slice();
 
         // 记录内置主题 key，供导入时避免冲突。
         this.builtinThemeKeys = new Set(fileNames.map(f => f.replace(/\.js$/, '')));
@@ -195,82 +190,91 @@ export const ThemeMixin = {
             selectedDisplay.textContent = (themeActive && !this.isThemeCustomized()) ? this.themes[this.settings.theme].info.name : '手动配置';
         }
     },
-    handleThemeUpload(file) {
+    async handleThemeUpload(file) {
         if (!file) return;
 
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            try {
-                const content = e.target.result;
-                const themeData = this.parseThemeContent(content);
+        let content;
+        try {
+            content = await file.text();
+        } catch (e) {
+            this.showNotification('文件读取失败');
+            return;
+        }
 
-                if (!themeData) {
-                    this.showNotification('无法解析主题文件');
-                    return;
-                }
-                if (!themeData.info || !themeData.details) {
-                    this.showNotification('主题文件格式无效');
-                    return;
-                }
+        try {
+            const themeData = this.parseThemeContent(content);
 
-                const key = file.name.replace(/\.[^/.]+$/, '');
-                const normalized = this.normalizeThemePaths(JSON.parse(JSON.stringify(themeData)));
-
-                // 避免自定义主题 key 与内置主题冲突（如上传 default.js），冲突时自动加后缀。
-                let finalKey = key;
-                if (this.builtinThemeKeys.has(key)) {
-                    // 同名内置冲突：优先复用已导入的副本（如 default-2），避免重复导入产生 default-2、default-3……
-                    const imported = this.settings.customThemes.find(ct =>
-                        ct.key === key || (ct.key.startsWith(key + '-') && /^-\d+$/.test(ct.key.slice(key.length)))
-                    );
-                    if (imported) {
-                        finalKey = imported.key;
-                    } else {
-                        let suffix = 2;
-                        while (this.themes[key + '-' + suffix]) suffix++;
-                        finalKey = key + '-' + suffix;
-                    }
-                }
-
-                // 检查是否已存在同名自定义主题（按实际 key 匹配）。
-                const existing = this.settings.customThemes.findIndex(ct => ct.key === finalKey);
-                if (existing !== -1) {
-                    this.settings.customThemes[existing] = {
-                        key: finalKey, name: themeData.info.name,
-                        designer: themeData.info.designer || '',
-                        version: themeData.info.version || '',
-                        data: normalized
-                    };
-                } else {
-                    this.settings.customThemes.push({
-                        key: finalKey, name: themeData.info.name,
-                        designer: themeData.info.designer || '',
-                        version: themeData.info.version || '',
-                        data: normalized
-                    });
-                }
-
-                this.themes[finalKey] = normalized;
-                this.saveSettings();
-                this.populateThemeSelect();
-                this.showNotification(`主题"${themeData.info.name}"导入成功`);
-
-                // 刷新右面板。
-                const rpu = document.getElementById('right-panel-upper');
-                if (rpu && rpu.querySelector('.settings-menu-container')) {
-                    const selected = document.getElementById('theme-select-selected');
-                    const hiddenSelect = document.getElementById('theme-select');
-                    const items = document.getElementById('theme-select-items');
-                    this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
-                }
-            } catch (err) {
-                console.error('主题导入失败:', err);
-                this.showNotification('主题导入失败');
+            if (!themeData) {
+                this.showNotification('无法解析主题文件');
+                return;
             }
-        };
+            if (!themeData.info || !themeData.details) {
+                this.showNotification('主题文件格式无效');
+                return;
+            }
 
-        reader.onerror = () => this.showNotification('文件读取失败');
-        reader.readAsText(file);
+            const key = file.name.replace(/\.[^/.]+$/, '');
+            const normalized = this.normalizeThemePaths(JSON.parse(JSON.stringify(themeData)));
+
+            // 避免自定义主题 key 与内置主题冲突（如上传 default.js），冲突时自动加后缀。
+            let finalKey = key;
+            if (this.builtinThemeKeys.has(key)) {
+                // 同名内置冲突：优先复用已导入的副本（如 default-2），避免重复导入产生 default-2、default-3……
+                const imported = this.settings.customThemes.find(ct =>
+                    ct.key === key || (ct.key.startsWith(key + '-') && /^-\d+$/.test(ct.key.slice(key.length)))
+                );
+                if (imported) {
+                    finalKey = imported.key;
+                } else {
+                    let suffix = 2;
+                    while (this.themes[key + '-' + suffix]) suffix++;
+                    finalKey = key + '-' + suffix;
+                }
+            }
+
+            // 统一写入 Themes 下的 JS 主题文件，导入的 JSON 也转换成可动态加载的默认导出格式。
+            const themeFileName = `${finalKey}.js`;
+            const themeFileContent = `export default ${JSON.stringify(normalized, null, 4)};\n`;
+            const localResult = await this.writeLocalAsset('Themes', themeFileName, themeFileContent);
+            if (localResult.cancelled) {
+                this.showNotification('已取消主题导入');
+                return;
+            }
+
+            const entry = {
+                key: finalKey, name: themeData.info.name,
+                designer: themeData.info.designer || '',
+                version: themeData.info.version || '',
+                data: normalized
+            };
+            if (localResult.path) entry.file = localResult.path;
+
+            // 检查是否已存在同名自定义主题（按实际 key 匹配）。
+            const existing = this.settings.customThemes.findIndex(ct => ct.key === finalKey);
+            if (existing !== -1) {
+                this.settings.customThemes[existing] = entry;
+            } else {
+                this.settings.customThemes.push(entry);
+            }
+
+            this.themes[finalKey] = normalized;
+            await this.saveUserFile();
+            this.saveSettings();
+            this.populateThemeSelect();
+            this.showNotification(`主题"${themeData.info.name}"导入成功`);
+
+            // 刷新右面板。
+            const rpu = document.getElementById('right-panel-upper');
+            if (rpu && rpu.querySelector('.settings-menu-container')) {
+                const selected = document.getElementById('theme-select-selected');
+                const hiddenSelect = document.getElementById('theme-select');
+                const items = document.getElementById('theme-select-items');
+                this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
+            }
+        } catch (err) {
+            console.error('主题导入失败:', err);
+            this.showNotification('主题导入失败');
+        }
     },
     parseThemeContent(content) {
         if (!content) return null;

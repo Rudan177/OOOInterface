@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：29dff52c5da6a9da    模块数：52
+// 源码指纹：caae12b6c3c71d3f    模块数：54
 // 入口：main/Script/core/main.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -949,13 +949,19 @@ class OOOInterface {
         // 主题系统状态
         this.themes = {};           // { key: themeObject }
         this.themeOverrides = null; // { logo, font, wallpaper } 当前主题的覆盖配置
-        this.builtinThemeKeys = new Set(); // themes.json 中登记的内置主题 key
+        this.builtinThemeKeys = new Set(); // userfile.json 中登记的内置主题 key
+        this.localProjectHandle = null; // 已授权的本地项目根目录句柄
+        this.localProjectLayout = null; // { root, contentRoot } 目录结构
+        this.userFileData = null; // file/userfile.json 的当前快照
+        this.builtinThemeFiles = []; // 内置主题文件名列表
 
         this.init();
     }
 
     async init() {
         await this.loadSettings();
+
+        await this.initLocalFiles();
 
         if (this.settings.engineLocked) {
             const savedEngine = localStorage.getItem('oooEngineLocked');
@@ -1428,6 +1434,10 @@ class OOOInterface {
 
         // 设置弹窗事件
         document.getElementById('close-modal').addEventListener('click', () => this.closeSettings());
+        const localDirBtn = document.getElementById('local-dir-btn');
+        if (localDirBtn) {
+            localDirBtn.addEventListener('click', () => this.connectLocalProject());
+        }
         document.getElementById('export-settings-btn').addEventListener('click', () => this.exportSettingsAsMarkdown());
         document.getElementById('import-settings-btn').addEventListener('click', () => {
             const input = document.createElement('input');
@@ -5731,6 +5741,181 @@ const CustomSelectMixin = {
     },
 };
 
+// ---------- main/Script/core/local-files.js ----------
+/**
+ * 本地项目目录读写：通过 File System Access API 保存项目根目录句柄，并将导入资源、userfile.json 与 config.json 写入磁盘。
+ * 写入统一排队，避免连续设置变更时多次写入交叉覆盖同一文件。
+ */
+
+const DB_NAME = 'oooInterfaceLocalFiles';
+const DB_STORE = 'handles';
+const PROJECT_HANDLE_KEY = 'projectDirectory';
+
+const DEFAULT_THEME_FILES = ['default.js', 'LTS5.3.js', 'classic.js', 'lty.js', 'isolation.js'];
+
+let cachedProjectHandle = null;
+let writeQueue = Promise.resolve();
+
+function enqueueWrite(task) {
+    const run = writeQueue.then(task, task);
+    writeQueue = run.catch(() => {});
+    return run;
+}
+
+function openHandleDb() {
+    return new Promise((resolve, reject) => {
+        if (typeof indexedDB === 'undefined') {
+            reject(new Error('IndexedDB 不可用'));
+            return;
+        }
+        const request = indexedDB.open(DB_NAME, 1);
+        request.onupgradeneeded = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains(DB_STORE)) {
+                db.createObjectStore(DB_STORE);
+            }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+function setCachedProjectHandle(handle) {
+    cachedProjectHandle = handle || null;
+}
+
+async function loadStoredProjectHandle() {
+    if (cachedProjectHandle) return cachedProjectHandle;
+    try {
+        const db = await openHandleDb();
+        const handle = await new Promise((resolve, reject) => {
+            const tx = db.transaction(DB_STORE, 'readonly');
+            const request = tx.objectStore(DB_STORE).get(PROJECT_HANDLE_KEY);
+            request.onsuccess = () => resolve(request.result || null);
+            request.onerror = () => reject(request.error);
+        });
+        db.close();
+        if (handle) cachedProjectHandle = handle;
+        return handle || null;
+    } catch (e) {
+        return null;
+    }
+}
+
+async function storeProjectHandle(handle) {
+    cachedProjectHandle = handle || null;
+    try {
+        const db = await openHandleDb();
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction(DB_STORE, 'readwrite');
+            const request = tx.objectStore(DB_STORE).put(handle, PROJECT_HANDLE_KEY);
+            request.onsuccess = () => resolve();
+            request.onerror = () => reject(request.error);
+        });
+        db.close();
+    } catch (e) {
+        console.warn('保存本地目录句柄失败:', e);
+    }
+}
+
+async function hasDirectoryPermission(handle, mode = 'readwrite') {
+    if (!handle || typeof handle.queryPermission !== 'function') return false;
+    try {
+        const state = await handle.queryPermission({ mode });
+        return state === 'granted';
+    } catch (e) {
+        return false;
+    }
+}
+
+async function requestDirectoryPermission(handle, mode = 'readwrite') {
+    if (!handle) return false;
+    try {
+        if (typeof handle.queryPermission === 'function') {
+            const state = await handle.queryPermission({ mode });
+            if (state === 'granted') return true;
+            if (state === 'denied') return false;
+        }
+        if (typeof handle.requestPermission !== 'function') return false;
+        const result = await handle.requestPermission({ mode });
+        return result === 'granted';
+    } catch (e) {
+        return false;
+    }
+}
+
+/**
+ * 解析项目目录结构：根目录保存 config.json 与 file/userfile.json，页面资源写入 main 下的 images、fonts、Themes。
+ * @returns {Promise<{root: FileSystemDirectoryHandle, contentRoot: FileSystemDirectoryHandle}|null>}
+ */
+async function resolveProjectLayout(dirHandle) {
+    if (!dirHandle) return null;
+    try {
+        const contentRoot = await dirHandle.getDirectoryHandle('main');
+        return { root: dirHandle, contentRoot };
+    } catch (e) {
+        return null;
+    }
+}
+
+function writeFileToDirectory(dirHandle, relativePath, content) {
+    const parts = String(relativePath).split('/').filter(Boolean);
+    const fileName = parts.pop();
+    return enqueueWrite(async () => {
+        let dir = dirHandle;
+        for (const part of parts) {
+            dir = await dir.getDirectoryHandle(part, { create: true });
+        }
+        const fileHandle = await dir.getFileHandle(fileName, { create: true });
+        const writable = await fileHandle.createWritable();
+        await writable.write(content);
+        await writable.close();
+        return relativePath;
+    });
+}
+
+function removeFileFromDirectory(dirHandle, relativePath) {
+    const parts = String(relativePath).split('/').filter(Boolean);
+    const fileName = parts.pop();
+    if (!fileName) return Promise.resolve(false);
+    return enqueueWrite(async () => {
+        let dir = dirHandle;
+        for (const part of parts) {
+            dir = await dir.getDirectoryHandle(part);
+        }
+        await dir.removeEntry(fileName);
+        return true;
+    });
+}
+
+function serializeJson(data) {
+    return JSON.stringify(data, null, 2) + '\n';
+}
+
+async function writeProjectUserFile(rootHandle, data) {
+    return writeFileToDirectory(rootHandle, 'file/userfile.json', serializeJson(data));
+}
+
+async function writeProjectConfig(rootHandle, settings) {
+    return writeFileToDirectory(rootHandle, 'config.json', serializeJson(settings));
+}
+
+/**
+ * 设置保存时回写 config.json；未授权目录时静默跳过，不阻塞设置主流程。
+ */
+async function writeLocalConfig(settings) {
+    try {
+        const handle = await loadStoredProjectHandle();
+        if (!handle) return false;
+        if (!(await hasDirectoryPermission(handle))) return false;
+        await writeProjectConfig(handle, settings);
+        return true;
+    } catch (e) {
+        console.warn('写入 config.json 失败:', e);
+        return false;
+    }
+}
+
 // ---------- main/Script/core/mixins/ThemeMixin.js ----------
 /**
  * 主题系统：加载内置与自定义主题，应用或恢复 Logo、字体、壁纸、配色四个方面，并维护主题一致性。
@@ -5738,21 +5923,16 @@ const CustomSelectMixin = {
  */
 
 // [bundled] import { … } from '../first-paint.js'
+// [bundled] import { … } from '../local-files.js'
 
 const ThemeMixin = {
     async loadThemes() {
         this.themes = {};
-        let fileNames = [];
-
-        try {
-            const response = await fetch('Themes/themes.json');
-            if (response.ok) {
-                const data = await response.json();
-                fileNames = Array.isArray(data.themes) ? data.themes : [];
-            }
-        } catch (e) {
-            console.warn('themes.json 加载失败:', e);
-        }
+        const userThemes = this.userFileData && Array.isArray(this.userFileData.themes)
+            ? this.userFileData.themes.filter(name => typeof name === 'string' && name)
+            : [];
+        const fileNames = userThemes.length ? userThemes : DEFAULT_THEME_FILES.slice();
+        this.builtinThemeFiles = fileNames.slice();
 
         // 记录内置主题 key，供导入时避免冲突。
         this.builtinThemeKeys = new Set(fileNames.map(f => f.replace(/\.js$/, '')));
@@ -5929,82 +6109,91 @@ const ThemeMixin = {
             selectedDisplay.textContent = (themeActive && !this.isThemeCustomized()) ? this.themes[this.settings.theme].info.name : '手动配置';
         }
     },
-    handleThemeUpload(file) {
+    async handleThemeUpload(file) {
         if (!file) return;
 
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            try {
-                const content = e.target.result;
-                const themeData = this.parseThemeContent(content);
+        let content;
+        try {
+            content = await file.text();
+        } catch (e) {
+            this.showNotification('文件读取失败');
+            return;
+        }
 
-                if (!themeData) {
-                    this.showNotification('无法解析主题文件');
-                    return;
-                }
-                if (!themeData.info || !themeData.details) {
-                    this.showNotification('主题文件格式无效');
-                    return;
-                }
+        try {
+            const themeData = this.parseThemeContent(content);
 
-                const key = file.name.replace(/\.[^/.]+$/, '');
-                const normalized = this.normalizeThemePaths(JSON.parse(JSON.stringify(themeData)));
-
-                // 避免自定义主题 key 与内置主题冲突（如上传 default.js），冲突时自动加后缀。
-                let finalKey = key;
-                if (this.builtinThemeKeys.has(key)) {
-                    // 同名内置冲突：优先复用已导入的副本（如 default-2），避免重复导入产生 default-2、default-3……
-                    const imported = this.settings.customThemes.find(ct =>
-                        ct.key === key || (ct.key.startsWith(key + '-') && /^-\d+$/.test(ct.key.slice(key.length)))
-                    );
-                    if (imported) {
-                        finalKey = imported.key;
-                    } else {
-                        let suffix = 2;
-                        while (this.themes[key + '-' + suffix]) suffix++;
-                        finalKey = key + '-' + suffix;
-                    }
-                }
-
-                // 检查是否已存在同名自定义主题（按实际 key 匹配）。
-                const existing = this.settings.customThemes.findIndex(ct => ct.key === finalKey);
-                if (existing !== -1) {
-                    this.settings.customThemes[existing] = {
-                        key: finalKey, name: themeData.info.name,
-                        designer: themeData.info.designer || '',
-                        version: themeData.info.version || '',
-                        data: normalized
-                    };
-                } else {
-                    this.settings.customThemes.push({
-                        key: finalKey, name: themeData.info.name,
-                        designer: themeData.info.designer || '',
-                        version: themeData.info.version || '',
-                        data: normalized
-                    });
-                }
-
-                this.themes[finalKey] = normalized;
-                this.saveSettings();
-                this.populateThemeSelect();
-                this.showNotification(`主题"${themeData.info.name}"导入成功`);
-
-                // 刷新右面板。
-                const rpu = document.getElementById('right-panel-upper');
-                if (rpu && rpu.querySelector('.settings-menu-container')) {
-                    const selected = document.getElementById('theme-select-selected');
-                    const hiddenSelect = document.getElementById('theme-select');
-                    const items = document.getElementById('theme-select-items');
-                    this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
-                }
-            } catch (err) {
-                console.error('主题导入失败:', err);
-                this.showNotification('主题导入失败');
+            if (!themeData) {
+                this.showNotification('无法解析主题文件');
+                return;
             }
-        };
+            if (!themeData.info || !themeData.details) {
+                this.showNotification('主题文件格式无效');
+                return;
+            }
 
-        reader.onerror = () => this.showNotification('文件读取失败');
-        reader.readAsText(file);
+            const key = file.name.replace(/\.[^/.]+$/, '');
+            const normalized = this.normalizeThemePaths(JSON.parse(JSON.stringify(themeData)));
+
+            // 避免自定义主题 key 与内置主题冲突（如上传 default.js），冲突时自动加后缀。
+            let finalKey = key;
+            if (this.builtinThemeKeys.has(key)) {
+                // 同名内置冲突：优先复用已导入的副本（如 default-2），避免重复导入产生 default-2、default-3……
+                const imported = this.settings.customThemes.find(ct =>
+                    ct.key === key || (ct.key.startsWith(key + '-') && /^-\d+$/.test(ct.key.slice(key.length)))
+                );
+                if (imported) {
+                    finalKey = imported.key;
+                } else {
+                    let suffix = 2;
+                    while (this.themes[key + '-' + suffix]) suffix++;
+                    finalKey = key + '-' + suffix;
+                }
+            }
+
+            // 统一写入 Themes 下的 JS 主题文件，导入的 JSON 也转换成可动态加载的默认导出格式。
+            const themeFileName = `${finalKey}.js`;
+            const themeFileContent = `export default ${JSON.stringify(normalized, null, 4)};\n`;
+            const localResult = await this.writeLocalAsset('Themes', themeFileName, themeFileContent);
+            if (localResult.cancelled) {
+                this.showNotification('已取消主题导入');
+                return;
+            }
+
+            const entry = {
+                key: finalKey, name: themeData.info.name,
+                designer: themeData.info.designer || '',
+                version: themeData.info.version || '',
+                data: normalized
+            };
+            if (localResult.path) entry.file = localResult.path;
+
+            // 检查是否已存在同名自定义主题（按实际 key 匹配）。
+            const existing = this.settings.customThemes.findIndex(ct => ct.key === finalKey);
+            if (existing !== -1) {
+                this.settings.customThemes[existing] = entry;
+            } else {
+                this.settings.customThemes.push(entry);
+            }
+
+            this.themes[finalKey] = normalized;
+            await this.saveUserFile();
+            this.saveSettings();
+            this.populateThemeSelect();
+            this.showNotification(`主题"${themeData.info.name}"导入成功`);
+
+            // 刷新右面板。
+            const rpu = document.getElementById('right-panel-upper');
+            if (rpu && rpu.querySelector('.settings-menu-container')) {
+                const selected = document.getElementById('theme-select-selected');
+                const hiddenSelect = document.getElementById('theme-select');
+                const items = document.getElementById('theme-select-items');
+                this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
+            }
+        } catch (err) {
+            console.error('主题导入失败:', err);
+            this.showNotification('主题导入失败');
+        }
     },
     parseThemeContent(content) {
         if (!content) return null;
@@ -6382,6 +6571,336 @@ const ThemeMixin = {
     isThemeWallpaperActive() {
         return !!this.getThemeDisplayInfo()?.wallpaperName;
     },
+};
+
+// ---------- main/Script/core/mixins/LocalFilesMixin.js ----------
+/**
+ * 本地文件存储：选择项目根目录，把导入的 Logo、壁纸、字体、主题实时写入 main 下对应目录，
+ * 并维护根目录的 file/userfile.json 与 config.json。
+ * 由 main.js 通过 Object.assign 挂载到 OOOInterface.prototype。
+ */
+
+// [bundled] import { … } from '../local-files.js'
+
+const USER_FILE_URL = new URL('../file/userfile.json', document.baseURI).href;
+const CONFIG_FILE_URL = new URL('../config.json', document.baseURI).href;
+
+function normalizeUserFile(data) {
+    const source = data && typeof data === 'object' ? data : {};
+    const themes = Array.isArray(source.themes)
+        ? source.themes.filter(name => typeof name === 'string' && name)
+        : [];
+    return {
+        version: 1,
+        themes: themes.length ? themes : DEFAULT_THEME_FILES.slice(),
+        customThemes: Array.isArray(source.customThemes) ? source.customThemes : [],
+        customLogos: Array.isArray(source.customLogos) ? source.customLogos : [],
+        customFonts: Array.isArray(source.customFonts) ? source.customFonts : [],
+        customWallpapers: Array.isArray(source.customWallpapers) ? source.customWallpapers : []
+    };
+}
+
+function sanitizeFileName(name) {
+    return String(name || '').replace(/[\\/:*?"<>|]/g, '_');
+}
+
+const LocalFilesMixin = {
+    async initLocalFiles() {
+        const handle = await loadStoredProjectHandle();
+        if (handle) {
+            this.localProjectHandle = handle;
+            if (await hasDirectoryPermission(handle)) {
+                const layout = await resolveProjectLayout(handle);
+                if (layout) {
+                    this.localProjectLayout = layout;
+                    setCachedProjectHandle(handle);
+                }
+            }
+        }
+
+        let userFile = normalizeUserFile(null);
+        try {
+            const response = await fetch(USER_FILE_URL, { cache: 'no-store' });
+            if (response.ok) {
+                userFile = normalizeUserFile(await response.json());
+            }
+        } catch (e) {
+            console.warn('userfile.json 加载失败，使用默认主题清单:', e);
+        }
+        this.userFileData = userFile;
+        this.builtinThemeFiles = userFile.themes.slice();
+        await this.mergeUserFileEntries(userFile);
+    },
+    async mergeUserFileEntries(userFile) {
+        const mergeList = async (settingsKey, items, idField, hydrate) => {
+            if (!Array.isArray(this.settings[settingsKey])) {
+                this.settings[settingsKey] = [];
+            }
+            const list = this.settings[settingsKey];
+            for (const raw of items) {
+                if (!raw || typeof raw !== 'object' || !raw[idField]) continue;
+                let entry = list.find(item => item && item[idField] === raw[idField]);
+                if (!entry) {
+                    entry = JSON.parse(JSON.stringify(raw));
+                    list.push(entry);
+                } else {
+                    ['file', 'darkFile', 'format'].forEach(field => {
+                        if (raw[field] && !entry[field]) entry[field] = raw[field];
+                    });
+                    if (!entry.data && raw.data) entry.data = raw.data;
+                    if (!entry.darkData && raw.darkData) entry.darkData = raw.darkData;
+                }
+                if (hydrate && !entry.data && entry.file) {
+                    await hydrate(entry);
+                }
+            }
+        };
+
+        const hydrateAsset = async (entry) => {
+            try {
+                const url = new URL(entry.file, document.baseURI).href;
+                const response = await fetch(url);
+                if (!response.ok) return;
+                entry.data = await this.blobToDataUrl(await response.blob());
+            } catch (e) {
+                console.warn('本地资源读取失败:', entry.file, e);
+            }
+        };
+
+        await mergeList('customLogos', userFile.customLogos, 'name', async (entry) => {
+            await hydrateAsset(entry);
+            if (!entry.darkData && entry.darkFile) {
+                try {
+                    const url = new URL(entry.darkFile, document.baseURI).href;
+                    const response = await fetch(url);
+                    if (response.ok) entry.darkData = await this.blobToDataUrl(await response.blob());
+                } catch (e) {
+                    console.warn('本地暗色 Logo 读取失败:', entry.darkFile, e);
+                }
+            }
+        });
+        await mergeList('customFonts', userFile.customFonts, 'name', hydrateAsset);
+        await mergeList('customWallpapers', userFile.customWallpapers, 'name', hydrateAsset);
+        await mergeList('customThemes', userFile.customThemes, 'key', async (entry) => {
+            if (entry.data) return;
+            try {
+                const url = new URL(entry.file || `Themes/${entry.key}.js`, document.baseURI).href;
+                const mod = await import(url);
+                if (mod && mod.default) entry.data = mod.default;
+            } catch (e) {
+                console.warn('本地主题读取失败:', entry.key, e);
+            }
+        });
+
+        // 只保留结构完整的自定义主题，避免损坏条目进入主题列表。
+        this.settings.customThemes = this.settings.customThemes.filter(ct =>
+            ct && ct.key && ct.data && ct.data.info && ct.data.details
+        );
+    },
+    blobToDataUrl(blob) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(reader.error || new Error('读取失败'));
+            reader.readAsDataURL(blob);
+        });
+    },
+    readFileAsDataUrl(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = (e) => resolve(e.target.result);
+            reader.onerror = () => reject(new Error('文件读取失败'));
+            reader.readAsDataURL(file);
+        });
+    },
+    async loadConfigFallback() {
+        try {
+            const response = await fetch(CONFIG_FILE_URL, { cache: 'no-store' });
+            if (!response.ok) return null;
+            const data = await response.json();
+            return data && typeof data === 'object' ? data : null;
+        } catch (e) {
+            return null;
+        }
+    },
+    buildUserFileSnapshot() {
+        const themes = (this.builtinThemeFiles && this.builtinThemeFiles.length)
+            ? this.builtinThemeFiles.slice()
+            : (this.userFileData && this.userFileData.themes ? this.userFileData.themes.slice() : DEFAULT_THEME_FILES.slice());
+        const cloneList = (list) => (Array.isArray(list) ? JSON.parse(JSON.stringify(list)) : []);
+        return {
+            version: 1,
+            themes,
+            customThemes: cloneList(this.settings.customThemes),
+            customLogos: cloneList(this.settings.customLogos),
+            customFonts: cloneList(this.settings.customFonts),
+            customWallpapers: cloneList(this.settings.customWallpapers)
+        };
+    },
+    async saveUserFile() {
+        const snapshot = this.buildUserFileSnapshot();
+        this.userFileData = snapshot;
+        try {
+            let handle = this.localProjectHandle;
+            if (!handle) handle = await loadStoredProjectHandle();
+            if (!handle) return false;
+            if (!(await hasDirectoryPermission(handle))) return false;
+            await writeProjectUserFile(handle, snapshot);
+            return true;
+        } catch (e) {
+            console.warn('写入 userfile.json 失败:', e);
+            return false;
+        }
+    },
+    saveLocalConfig(settings) {
+        if (!this.localProjectLayout || !this.localProjectHandle) return Promise.resolve(false);
+        return writeProjectConfig(this.localProjectHandle, settings).catch(error => {
+            console.warn('写入 config.json 失败:', error);
+            return false;
+        });
+    },
+    async openProjectDirectory(forcePicker) {
+        if (typeof window.showDirectoryPicker !== 'function') {
+            return { status: 'unsupported' };
+        }
+
+        if (!forcePicker) {
+            const existing = this.localProjectHandle || await loadStoredProjectHandle();
+            if (existing) {
+                const permitted = await hasDirectoryPermission(existing)
+                    || await requestDirectoryPermission(existing);
+                if (permitted) {
+                    const layout = this.localProjectLayout || await resolveProjectLayout(existing);
+                    if (layout) {
+                        this.localProjectHandle = existing;
+                        this.localProjectLayout = layout;
+                        setCachedProjectHandle(existing);
+                        return { status: 'ok', handle: existing, layout };
+                    }
+                }
+            }
+        }
+
+        let handle;
+        try {
+            handle = await window.showDirectoryPicker({
+                id: 'ooo-interface-project',
+                mode: 'readwrite'
+            });
+        } catch (error) {
+            if (error && error.name === 'AbortError') {
+                return { status: 'cancelled' };
+            }
+            return { status: 'error', error };
+        }
+
+        const layout = await resolveProjectLayout(handle);
+        if (!layout) {
+            return { status: 'invalid' };
+        }
+
+        this.localProjectHandle = handle;
+        this.localProjectLayout = layout;
+        setCachedProjectHandle(handle);
+        await storeProjectHandle(handle);
+        return { status: 'ok', handle, layout, newlyConnected: true };
+    },
+    async connectLocalProject() {
+        const result = await this.openProjectDirectory(true);
+        if (result.status === 'unsupported') {
+            this.showNotification('当前浏览器不支持直接写入本地文件夹');
+            return false;
+        }
+        if (result.status === 'cancelled') return false;
+        if (result.status === 'invalid') {
+            this.showNotification('请选择扩展项目根目录（包含 main 文件夹）');
+            return false;
+        }
+        if (result.status !== 'ok') {
+            this.showNotification('选择本地目录失败');
+            return false;
+        }
+        await this.saveLocalConfig(this.settings);
+        await this.saveUserFile();
+        this.showNotification('已连接本地目录：' + result.handle.name);
+        return true;
+    },
+    async prepareLocalProjectForImport() {
+        const result = await this.openProjectDirectory(false);
+        if (result.status === 'unsupported') return true;
+        if (result.status === 'cancelled') return false;
+        if (result.status === 'invalid') {
+            this.showNotification('请选择扩展项目根目录（包含 main 文件夹）');
+            return false;
+        }
+        if (result.status !== 'ok') {
+            this.showNotification('无法访问本地项目目录');
+            return false;
+        }
+        if (result.newlyConnected) {
+            await this.saveLocalConfig(this.settings);
+            await this.saveUserFile();
+        }
+        return true;
+    },
+    async prepareLocalAssetWrite() {
+        const result = await this.openProjectDirectory(false);
+        if (result.status === 'unsupported') {
+            return { ok: false, unsupported: true };
+        }
+        if (result.status === 'cancelled') {
+            return { ok: false, cancelled: true };
+        }
+        if (result.status === 'invalid') {
+            this.showNotification('请选择扩展项目根目录（包含 main 文件夹）');
+            return { ok: false, cancelled: true };
+        }
+        if (result.status !== 'ok') {
+            this.showNotification('无法访问本地项目目录');
+            return { ok: false, error: true };
+        }
+        if (result.newlyConnected) {
+            await this.saveLocalConfig(this.settings);
+        }
+        return { ok: true, layout: result.layout, handle: result.handle };
+    },
+    /**
+     * 将导入文件实时写入项目 main 下的目标文件夹。
+     * @returns {Promise<{written: boolean, path?: string|null, cancelled?: boolean, unsupported?: boolean, error?: boolean}>}
+     */
+    async writeLocalAsset(folder, fileName, content) {
+        const prepared = await this.prepareLocalAssetWrite();
+        if (!prepared.ok) return prepared;
+
+        const safeName = sanitizeFileName(fileName);
+        if (!safeName) return { written: false, error: true };
+        const relativePath = `${folder}/${safeName}`;
+        try {
+            await writeFileToDirectory(prepared.layout.contentRoot, relativePath, content);
+            return { written: true, path: relativePath };
+        } catch (error) {
+            console.warn('写入本地资源失败:', relativePath, error);
+            this.showNotification('写入本地文件夹失败');
+            return { written: false, error: true };
+        }
+    },
+    async removeLocalAsset(relativePath) {
+        if (!relativePath) return false;
+        try {
+            let handle = this.localProjectHandle;
+            if (!handle) handle = await loadStoredProjectHandle();
+            if (!handle || !(await hasDirectoryPermission(handle))) return false;
+            const layout = this.localProjectLayout || await resolveProjectLayout(handle);
+            if (!layout) return false;
+            await removeFileFromDirectory(layout.contentRoot, relativePath);
+            return true;
+        } catch (e) {
+            if (!e || e.name !== 'NotFoundError') {
+                console.warn('删除本地资源失败:', relativePath, e);
+            }
+            return false;
+        }
+    }
 };
 
 // ---------- main/Script/core/mixins/ColorMixin.js ----------
@@ -7616,6 +8135,7 @@ const ResetMixin = {
         this.settings = JSON.parse(JSON.stringify(this.defaultSettings));
         this.userChangedLogo = false;
         this.applySettings();
+        this.saveUserFile();
         this.saveSettings();
 
         // 重置欢迎界面状态。
@@ -7999,125 +8519,75 @@ const AssetsMixin = {
         }
         return bytes.buffer;
     },
-    handleFontUpload(file) {
+    async handleFontUpload(file) {
         if (!file) return;
 
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            const fontData = e.target.result;
-            const fontName = file.name.replace(/\.[^/.]+$/, ""); // 移除扩展名
+        const fontName = file.name.replace(/\.[^/.]+$/, ''); // 移除扩展名
 
-            // 检查是否已存在同名字体。
-            if (this.settings.customFonts.some(font => font.name === fontName)) {
-                this.showNotification(`字体"${fontName}"已存在`);
-                return;
-            }
-
-            try {
-                // 使用 ArrayBuffer 直接构造 FontFace，绕过 CSP 对 url() 的限制。
-                const buffer = this.dataUrlToArrayBuffer(fontData);
-                const fontFace = new FontFace(fontName, buffer);
-
-                fontFace.load().then((loadedFace) => {
-                    try {
-                        document.fonts.add(loadedFace);
-
-                        // 添加到自定义字体列表。
-                        this.settings.customFonts.push({
-                            name: fontName,
-                            data: fontData
-                        });
-
-                        // 更新自定义字体列表。
-                        this.updateCustomFontsList();
-
-                        // 自定义字体上传必然与主题字体不一致。
-                        this.checkThemeConsistency('font', fontName);
-
-                        this.saveSettings();
-                        this.showNotification(`字体"${fontName}"上传成功`);
-
-                        // 刷新右侧面板菜单（如果打开）。
-                        const rightPanelUpper = document.getElementById('right-panel-upper');
-                        if (rightPanelUpper && rightPanelUpper.querySelector('.settings-menu-container')) {
-                            const selected = document.getElementById('font-select-selected');
-                            const hiddenSelect = document.getElementById('font-select');
-                            const items = document.getElementById('font-select-items');
-                            this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
-                        }
-                    } catch (err) {
-                        console.error('字体上传后处理异常:', err);
-                        this.showNotification('字体上传处理出错: ' + err.message);
-                    }
-                }).catch((error) => {
-                    console.error('字体加载失败:', error);
-                    this.showNotification('字体加载失败');
-                });
-            } catch (error) {
-                console.error('字体解码失败:', error);
-                this.showNotification('字体文件格式不支持');
-            }
-        };
-
-        reader.onerror = () => {
-            this.showNotification('文件读取失败');
-        };
-
-        reader.readAsDataURL(file);
-    },
-    handleLogoUpload(file) {
-        if (!file) return;
-
-        // 检查文件大小（限制为 2MB）。
-        if (file.size > 2 * 1024 * 1024) {
-            this.showNotification('图片文件过大，请选择小于2MB的文件');
+        // 检查是否已存在同名字体。
+        if (this.settings.customFonts.some(font => font.name === fontName)) {
+            this.showNotification(`字体"${fontName}"已存在`);
             return;
         }
 
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            const logoData = e.target.result;
-            const logoName = file.name.replace(/\.[^/.]+$/, ""); // 移除扩展名
+        let fontData;
+        try {
+            fontData = await this.readFileAsDataUrl(file);
+        } catch (e) {
+            this.showNotification('文件读取失败');
+            return;
+        }
 
-            // 检查是否已存在同名 Logo。
-            if (this.settings.customLogos.some(logo => logo.name === logoName)) {
-                this.showNotification(`Logo"${logoName}"已存在`);
-                return;
-            }
+        let loadedFace;
+        try {
+            // 使用 ArrayBuffer 直接构造 FontFace，绕过 CSP 对 url() 的限制。
+            const buffer = this.dataUrlToArrayBuffer(fontData);
+            const fontFace = new FontFace(fontName, buffer);
+            loadedFace = await fontFace.load();
+        } catch (error) {
+            console.error('字体加载失败:', error);
+            this.showNotification('字体加载失败');
+            return;
+        }
 
-            // 添加到自定义 Logo 列表。
-            this.settings.customLogos.push({
-                name: logoName,
-                data: logoData,
-                darkData: null
-            });
+        const localResult = await this.writeLocalAsset('fonts', file.name, file);
+        if (localResult.cancelled) {
+            this.showNotification('已取消字体导入');
+            return;
+        }
 
-            // 更新自定义 Logo 列表显示。
-            this.updateCustomLogosList();
+        try {
+            document.fonts.add(loadedFace);
 
-            // 自定义 Logo 上传必然与主题 Logo 不一致。
-            this.checkThemeConsistency('logo', logoName);
+            // 添加到自定义字体列表。
+            const entry = { name: fontName, data: fontData };
+            if (localResult.path) entry.file = localResult.path;
+            this.settings.customFonts.push(entry);
 
+            // 更新自定义字体列表。
+            this.updateCustomFontsList();
+
+            // 自定义字体上传必然与主题字体不一致。
+            this.checkThemeConsistency('font', fontName);
+
+            await this.saveUserFile();
             this.saveSettings();
-            this.showNotification(`Logo"${logoName}"上传成功`);
+            this.showNotification(`字体"${fontName}"上传成功`);
 
             // 刷新右侧面板菜单（如果打开）。
             const rightPanelUpper = document.getElementById('right-panel-upper');
             if (rightPanelUpper && rightPanelUpper.querySelector('.settings-menu-container')) {
-                const selected = document.getElementById('logo-select-selected');
-                const hiddenSelect = document.getElementById('logo-select');
-                const items = document.getElementById('logo-select-items');
+                const selected = document.getElementById('font-select-selected');
+                const hiddenSelect = document.getElementById('font-select');
+                const items = document.getElementById('font-select-items');
                 this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
             }
-        };
-
-        reader.onerror = () => {
-            this.showNotification('文件读取失败');
-        };
-
-        reader.readAsDataURL(file);
+        } catch (err) {
+            console.error('字体上传后处理异常:', err);
+            this.showNotification('字体上传处理出错: ' + err.message);
+        }
     },
-    handleDarkLogoUpload(file) {
+    async handleLogoUpload(file) {
         if (!file) return;
 
         // 检查文件大小（限制为 2MB）。
@@ -8126,43 +8596,116 @@ const AssetsMixin = {
             return;
         }
 
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            const darkLogoData = e.target.result;
+        const logoName = file.name.replace(/\.[^/.]+$/, ''); // 移除扩展名
 
-            // 优先使用 _currentDarkLogoTarget，否则使用当前选中的 Logo。
-            const targetLogoName = this._currentDarkLogoTarget || this.settings.logo;
+        // 检查是否已存在同名 Logo。
+        if (this.settings.customLogos.some(logo => logo.name === logoName)) {
+            this.showNotification(`Logo"${logoName}"已存在`);
+            return;
+        }
 
-            // 查找目标自定义 Logo。
-            const customLogo = this.settings.customLogos.find(logo => logo.name === targetLogoName);
-            if (customLogo) {
-                customLogo.darkData = darkLogoData;
-                this.saveSettings();
-                this.applyLogo();
-                this.showNotification('暗色Logo上传');
-
-                // 刷新右侧面板以更新按钮文字。
-                const rightPanelUpper = document.getElementById('right-panel-upper');
-                if (rightPanelUpper && rightPanelUpper.querySelector('.settings-menu-container')) {
-                    const selected = document.getElementById('logo-select-selected');
-                    const hiddenSelect = document.getElementById('logo-select');
-                    const items = document.getElementById('logo-select-items');
-                    if (selected && hiddenSelect && items) {
-                        this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
-                    }
-                }
-            } else {
-                this.showNotification('请先选择一个Logo');
-            }
-
-            // 清除临时目标。
-            this._currentDarkLogoTarget = null;
-        };
-        reader.onerror = () => {
+        let logoData;
+        try {
+            logoData = await this.readFileAsDataUrl(file);
+        } catch (e) {
             this.showNotification('文件读取失败');
-        };
+            return;
+        }
 
-        reader.readAsDataURL(file);
+        const localResult = await this.writeLocalAsset('images', file.name, file);
+        if (localResult.cancelled) {
+            this.showNotification('已取消 Logo 导入');
+            return;
+        }
+
+        // 添加到自定义 Logo 列表。
+        const entry = {
+            name: logoName,
+            data: logoData,
+            darkData: null
+        };
+        if (localResult.path) entry.file = localResult.path;
+        this.settings.customLogos.push(entry);
+
+        // 更新自定义 Logo 列表显示。
+        this.updateCustomLogosList();
+
+        // 自定义 Logo 上传必然与主题 Logo 不一致。
+        this.checkThemeConsistency('logo', logoName);
+
+        await this.saveUserFile();
+        this.saveSettings();
+        this.showNotification(`Logo"${logoName}"上传成功`);
+
+        // 刷新右侧面板菜单（如果打开）。
+        const rightPanelUpper = document.getElementById('right-panel-upper');
+        if (rightPanelUpper && rightPanelUpper.querySelector('.settings-menu-container')) {
+            const selected = document.getElementById('logo-select-selected');
+            const hiddenSelect = document.getElementById('logo-select');
+            const items = document.getElementById('logo-select-items');
+            this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
+        }
+    },
+    async handleDarkLogoUpload(file) {
+        if (!file) return;
+
+        // 检查文件大小（限制为 2MB）。
+        if (file.size > 2 * 1024 * 1024) {
+            this.showNotification('图片文件过大，请选择小于2MB的文件');
+            this._currentDarkLogoTarget = null;
+            return;
+        }
+
+        // 优先使用 _currentDarkLogoTarget，否则使用当前选中的 Logo。
+        const targetLogoName = this._currentDarkLogoTarget || this.settings.logo;
+        const customLogo = this.settings.customLogos.find(logo => logo.name === targetLogoName);
+        if (!customLogo) {
+            this.showNotification('请先选择一个Logo');
+            this._currentDarkLogoTarget = null;
+            return;
+        }
+
+        let darkLogoData;
+        try {
+            darkLogoData = await this.readFileAsDataUrl(file);
+        } catch (e) {
+            this.showNotification('文件读取失败');
+            this._currentDarkLogoTarget = null;
+            return;
+        }
+
+        const extMatch = file.name.match(/\.[^/.]+$/);
+        const ext = extMatch ? extMatch[0] : '.png';
+        const baseName = customLogo.file
+            ? customLogo.file.split('/').pop().replace(/\.[^/.]+$/, '')
+            : customLogo.name;
+        const localResult = await this.writeLocalAsset('images', `${baseName}-dark${ext}`, file);
+        if (localResult.cancelled) {
+            this.showNotification('已取消暗色 Logo 导入');
+            this._currentDarkLogoTarget = null;
+            return;
+        }
+
+        customLogo.darkData = darkLogoData;
+        if (localResult.path) customLogo.darkFile = localResult.path;
+        await this.saveUserFile();
+        this.saveSettings();
+        this.applyLogo();
+        this.showNotification('暗色Logo上传');
+
+        // 刷新右侧面板以更新按钮文字。
+        const rightPanelUpper = document.getElementById('right-panel-upper');
+        if (rightPanelUpper && rightPanelUpper.querySelector('.settings-menu-container')) {
+            const selected = document.getElementById('logo-select-selected');
+            const hiddenSelect = document.getElementById('logo-select');
+            const items = document.getElementById('logo-select-items');
+            if (selected && hiddenSelect && items) {
+                this.showSettingsMenuInRightPanel(items, selected, hiddenSelect);
+            }
+        }
+
+        // 清除临时目标。
+        this._currentDarkLogoTarget = null;
     },
     // File 入口，实现位于 compressImageBytes。
     compressImage(file, maxWidth, maxHeight, quality) {
@@ -8265,10 +8808,13 @@ const AssetsMixin = {
         this.rebindCustomSelectItems();
     },
     deleteCustomLogo(index) {
-        const logoName = this.settings.customLogos[index].name;
+        const logo = this.settings.customLogos[index];
+        const logoName = logo.name;
 
         // 从设置中移除。
         this.settings.customLogos.splice(index, 1);
+        this.removeLocalAsset(logo.file);
+        this.removeLocalAsset(logo.darkFile);
 
         // 当前使用的 Logo 被删除时切换回默认 Logo。
         if (this.settings.logo === logoName) {
@@ -8278,14 +8824,17 @@ const AssetsMixin = {
 
         // 更新自定义 Logo 列表显示（会自动清理 DOM）。
         this.updateCustomLogosList();
+        this.saveUserFile();
         this.saveSettings();
         this.showNotification('自定义Logo删除');
     },
     deleteCustomFont(index) {
-        const fontName = this.settings.customFonts[index].name;
+        const font = this.settings.customFonts[index];
+        const fontName = font.name;
 
         // 从设置中移除。
         this.settings.customFonts.splice(index, 1);
+        this.removeLocalAsset(font.file);
 
         // 从 document.fonts 中移除对应的 FontFace。
         for (const face of document.fonts) {
@@ -8303,6 +8852,7 @@ const AssetsMixin = {
 
         // 更新自定义字体列表显示。
         this.updateCustomFontsList();
+        this.saveUserFile();
         this.saveSettings();
         this.showNotification('字体已删除');
     },
@@ -8349,6 +8899,8 @@ const AssetsMixin = {
         }
     },
     uploadDarkLogo(index) {
+        const customLogo = this.settings.customLogos[index];
+        if (!customLogo) return;
         const fileInput = document.createElement('input');
         fileInput.type = 'file';
         fileInput.accept = 'image/*';
@@ -8365,33 +8917,10 @@ const AssetsMixin = {
 
         fileInput.addEventListener('change', (e) => {
             const file = e.target.files[0];
-            if (!file) {
-                removeFileInput();
-                return;
-            }
-
-            // 检查文件大小（限制为 2MB）。
-            if (file.size > 2 * 1024 * 1024) {
-                this.showNotification('图片文件过大，请选择小于2MB的文件');
-                removeFileInput();
-                return;
-            }
-
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                const darkLogoData = e.target.result;
-                this.settings.customLogos[index].darkData = darkLogoData;
-                this.saveSettings();
-                this.applyLogo();
-                this.updateCustomLogosList();
-                this.showNotification('暗色Logo上传');
-            };
-            reader.onerror = () => {
-                this.showNotification('文件读取失败');
-            };
-
-            reader.readAsDataURL(file);
             removeFileInput();
+            if (!file) return;
+            this._currentDarkLogoTarget = customLogo.name;
+            this.handleDarkLogoUpload(file);
         });
 
         // 用户取消选择时也移除输入元素。
@@ -8401,7 +8930,14 @@ const AssetsMixin = {
         fileInput.click();
     },
     deleteDarkLogo(index) {
-        this.settings.customLogos[index].darkData = null;
+        const customLogo = this.settings.customLogos[index];
+        if (!customLogo) return;
+        customLogo.darkData = null;
+        if (customLogo.darkFile) {
+            this.removeLocalAsset(customLogo.darkFile);
+            delete customLogo.darkFile;
+        }
+        this.saveUserFile();
         this.saveSettings();
         this.applyLogo();
         this.updateCustomLogosList();
@@ -9987,6 +10523,12 @@ const WallpaperMixin = {
             return;
         }
 
+        const localResult = await this.writeLocalAsset('images', file.name, file);
+        if (localResult.cancelled) {
+            this.showNotification('已取消壁纸导入');
+            return;
+        }
+
         // Apple 的 .livp 是「heic 静帧 + mov 视频」的压缩包：
         // 静帧是 HEIC，Chrome 桌面端渲染不了，改从实况视频首帧取静帧。
         let liveVideoData = null;
@@ -10016,11 +10558,13 @@ const WallpaperMixin = {
         // 视频本体另存成 data URL，包内条目的偏移信息从此没用了。
         if (format.live && !liveVideoData) delete format.live.videoData;
 
-        this.settings.customWallpapers.push({
+        const entry = {
             name: wallpaperName,
             data: wallpaperData,
             format,
-        });
+        };
+        if (localResult.path) entry.file = localResult.path;
+        this.settings.customWallpapers.push(entry);
 
         this.settings.wallpaper = wallpaperData;
         this.settings.persistentWallpaper = true;
@@ -10038,6 +10582,7 @@ const WallpaperMixin = {
         this.checkThemeConsistency('wallpaper', wallpaperData);
 
         this.applySettings();
+        await this.saveUserFile();
         this.saveSettings();
         this.showNotification(`壁纸"${wallpaperName}"上传${describeWallpaperFormat(format)}`);
 
@@ -10813,16 +11358,20 @@ const WallpaperMixin = {
             document.addEventListener('keydown', handleEsc);
         }, 0);
 
-        singleOption.addEventListener('click', (e) => {
+        singleOption.addEventListener('click', async (e) => {
             e.stopPropagation();
             closeSelector();
-            document.getElementById('wallpaper-upload').click();
+            if (await this.prepareLocalProjectForImport()) {
+                document.getElementById('wallpaper-upload').click();
+            }
         });
 
-        seriesOption.addEventListener('click', (e) => {
+        seriesOption.addEventListener('click', async (e) => {
             e.stopPropagation();
             closeSelector();
-            this.handleSeriesFolderImport();
+            if (await this.prepareLocalProjectForImport()) {
+                this.handleSeriesFolderImport();
+            }
         });
     },
     handleSeriesFolderImport() {
@@ -11083,7 +11632,7 @@ const WallpaperMixin = {
 
         updateCount();
     },
-    batchImportWallpapers(files, seriesName) {
+    async batchImportWallpapers(files, seriesName) {
         const MAX_DIMENSION = 1280;
         const COMPRESS_QUALITY = 0.5;
         const BATCH_SIZE = 10;
@@ -11094,6 +11643,14 @@ const WallpaperMixin = {
             this.showNotification('没有符合要求的图片');
             return;
         }
+
+        // 批量导入前先确认本地目录，用户取消时整批中止，避免逐张弹窗。
+        const prepared = await this.prepareLocalAssetWrite();
+        if (prepared.cancelled) {
+            this.showNotification('已取消壁纸导入');
+            return;
+        }
+        if (prepared.error) return;
 
         let totalImported = 0;
         let totalSkipped = 0;
@@ -11137,9 +11694,11 @@ const WallpaperMixin = {
                 }
 
                 this.prepareSeriesWallpaper(file, wallpaperName, MAX_DIMENSION, COMPRESS_QUALITY)
-                    .then((entry) => {
+                    .then(async (entry) => {
                         if (storageFull) { onBatchDone(); return; }
 
+                        const localResult = await this.writeLocalAsset('images', file.name, file);
+                        if (localResult.path) entry.file = localResult.path;
                         this.settings.customWallpapers.push(entry);
                         allSeriesWallpapers.push(entry);
                         totalImported++;
@@ -11168,6 +11727,7 @@ const WallpaperMixin = {
             this.checkThemeConsistency('wallpaper', this.settings.wallpaper);
 
             try {
+                this.saveUserFile();
                 this.saveSettings();
             } catch (e) {
                 console.error('保存设置失败:', e);
@@ -11403,11 +11963,13 @@ const WallpaperMixin = {
         document.addEventListener('keydown', handleEsc);
     },
     deleteCustomWallpaper(index) {
-        const wallpaperName = this.settings.customWallpapers[index].name;
-        const wallpaperData = this.settings.customWallpapers[index].data;
+        const wallpaper = this.settings.customWallpapers[index];
+        const wallpaperName = wallpaper.name;
+        const wallpaperData = wallpaper.data;
 
         // 从设置中移除。
         this.settings.customWallpapers.splice(index, 1);
+        this.removeLocalAsset(wallpaper.file);
 
         // 如果当前使用的是被删除的壁纸，则切换回默认壁纸。
         if (this.settings.wallpaper === wallpaperData) {
@@ -11417,6 +11979,7 @@ const WallpaperMixin = {
 
         // 更新自定义壁纸列表显示。
         this.updateCustomWallpapersList();
+        this.saveUserFile();
         this.saveSettings();
         this.showNotification('壁纸：删除');
     },
@@ -19387,6 +19950,10 @@ const SettingsMixin = {
                 }
             }
         }
+        if (!savedSettings) {
+            // 存储为空时优先从项目根目录的 config.json 恢复用户设置。
+            savedSettings = await this.loadConfigFallback();
+        }
 
         if (savedSettings) {
             try {
@@ -19676,6 +20243,8 @@ const SettingsMixin = {
                 this.showNotification('保存设置失败');
             }
         }
+        // 每次设置变更都同步写入项目根目录的 config.json。
+        this.saveLocalConfig(settingsToSave);
     },
     setupSettingsSync() {
         try {
@@ -21078,7 +21647,14 @@ showSettingsMenuInRightPanel (items, selected, hiddenSelect, skipAnimation) {
                     // 记录是否正在使用该主题。
                     const wasActive = self.settings.themeEnabled && self.settings.theme === key;
                     const deletingTheme = self.themes[key];
+                    const deletedEntry = self.settings.customThemes[idx];
                     self.settings.customThemes.splice(idx, 1);
+                    if (deletedEntry && deletedEntry.file) {
+                        self.removeLocalAsset(deletedEntry.file);
+                    } else {
+                        self.removeLocalAsset(`Themes/${key}.js`);
+                    }
+                    self.saveUserFile();
                     delete self.themes[key];
                     if (wasActive) {
                         // 删除的是当前正在使用的主题：彻底关闭主题并回退到默认外观。
@@ -21151,10 +21727,12 @@ showSettingsMenuInRightPanel (items, selected, hiddenSelect, skipAnimation) {
         plusBtn.className = 'upload-btn settings-plus-btn';
         plusBtn.textContent = '+';
         plusBtn.title = '导入自定义主题';
-        plusBtn.addEventListener('click', (e) => {
+        plusBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
             e.preventDefault();
-            document.getElementById('theme-upload').click();
+            if (await self.prepareLocalProjectForImport()) {
+                document.getElementById('theme-upload').click();
+            }
         });
         buttonContainer.appendChild(plusBtn);
         container.appendChild(buttonContainer);
@@ -21496,8 +22074,9 @@ showSettingsMenuInRightPanel (items, selected, hiddenSelect, skipAnimation) {
                         });
 
                         // 上传暗色 Logo 按钮点击事件。
-                        darkLogoBtn.addEventListener('click', (e) => {
+                        darkLogoBtn.addEventListener('click', async (e) => {
                             e.stopPropagation();
+                            if (!(await self.prepareLocalProjectForImport())) return;
                             // 设置当前正在上传暗色 Logo 的目标。
                             self._currentDarkLogoTarget = customLogo.name;
                             document.getElementById('dark-logo-upload').click();
@@ -22548,10 +23127,11 @@ showSettingsMenuInRightPanel (items, selected, hiddenSelect, skipAnimation) {
         plusBtn.textContent = '+';
         plusBtn.title = `上传自定义${menuType === 'font' ? '字体' : menuType === 'logo' ? 'Logo' : '壁纸'}`;
 
-        plusBtn.addEventListener('click', (e) => {
+        plusBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
             e.preventDefault();
 
+            if (!(await self.prepareLocalProjectForImport())) return;
             if (menuType === 'font') {
                 document.getElementById('font-upload').click();
             } else if (menuType === 'logo') {
@@ -22594,9 +23174,13 @@ showSettingsMenuInRightPanel (items, selected, hiddenSelect, skipAnimation) {
             clearAllBtn.title = '删除所有自定义壁纸';
             clearAllBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
+                (self.settings.customWallpapers || []).forEach(wp => {
+                    if (wp && wp.file) self.removeLocalAsset(wp.file);
+                });
                 self.settings.customWallpapers = [];
                 self.settings.wallpaperSeries = [];
                 self.settings.wallpaper = 'default';
+                self.saveUserFile();
                 self.saveSettings();
                 self.updateCustomWallpapersList();
                 self.applySettings();
@@ -27180,6 +27764,7 @@ importSettingsFromMarkdown (file) {
 
             // 写入并立即保存。
             self.settings = settings;
+            self.saveUserFile();
             self.saveSettings();
             self.applySettings();
             self.showNotification('配置导入成功，已刷新页面');
@@ -27314,6 +27899,7 @@ const InteractionMixin = {
 // [bundled] import { … } from './mixins/VisualEffectsMixin.js'
 // [bundled] import { … } from './mixins/CustomSelectMixin.js'
 // [bundled] import { … } from './mixins/ThemeMixin.js'
+// [bundled] import { … } from './mixins/LocalFilesMixin.js'
 // [bundled] import { … } from './mixins/ColorMixin.js'
 // [bundled] import { … } from './mixins/StatusBarMixin.js'
 // [bundled] import { … } from './mixins/NotificationsMixin.js'
@@ -27343,6 +27929,7 @@ const MIXINS = [
     VisualEffectsMixin,
     CustomSelectMixin,
     ThemeMixin,
+    LocalFilesMixin,
     ColorMixin,
     StatusBarMixin,
     NotificationsMixin,

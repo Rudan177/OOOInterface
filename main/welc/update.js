@@ -24,6 +24,7 @@ var WELC_CONTENT = {
         {
             header: '体验优化',
             items: [
+                '优化用户数据存储体验',
                 '修复了一些已知问题'
             ]
         }
@@ -301,6 +302,18 @@ var FULL_UPDATES = [
                 heading: '体验优化',
                 items: [
                     '修复了一些已知问题'
+                ]
+            }
+        ]
+    },
+    {
+        version: '5.4:35.1',
+        title: '体验优化',
+        sections: [
+            {
+                heading: '体验优化',
+                items: [
+                    '优化用户数据存储体验'
                 ]
             }
         ]
