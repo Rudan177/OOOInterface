@@ -105,3 +105,4 @@
 | 20261225 | 煦风染细浪 Mellow Alize | HOYO-MiX | 89s | 1 | Official |
 | 20261226 | 月巷 | 星葵77 / 乐正绫 | 230s | 1 | Contribute |
 | 20261227 | 蒲公英啊蒲公英 | 夜永yorunaga / 洛天依 | 342s | 1 | Contribute |
+| 20261228 | 原海的怜恕 La mer, la mere | HOYO-MiX | 146s | 1 | Official |
