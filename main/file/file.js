@@ -18,6 +18,7 @@
     var refreshBtn = document.getElementById('refresh-btn');
 
     var currentData = { config: null, userfile: null };
+    var activeHandle = null;
 
     function openDb() {
         return new Promise(function (resolve, reject) {
@@ -94,12 +95,64 @@
 
     async function refreshDirectoryStatus() {
         var handle = await loadHandle();
+        activeHandle = handle;
         if (!handle) {
             setConnected(null, false);
-            return;
+            return false;
         }
         var granted = await permissionOf(handle, false);
         setConnected(handle, granted);
+        return granted;
+    }
+
+    function serializeJson(data) {
+        return JSON.stringify(data, null, 2) + '\n';
+    }
+
+    async function writeFileToRoot(rootHandle, relativePath, content) {
+        var parts = relativePath.split('/').filter(Boolean);
+        var fileName = parts.pop();
+        var dir = rootHandle;
+        for (var i = 0; i < parts.length; i++) {
+            dir = await dir.getDirectoryHandle(parts[i], { create: true });
+        }
+        var fileHandle = await dir.getFileHandle(fileName, { create: true });
+        var writable = await fileHandle.createWritable();
+        await writable.write(content);
+        await writable.close();
+    }
+
+    async function readCurrentSettings() {
+        try {
+            if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+                var result = await chrome.storage.local.get('oooInterfaceSettings');
+                if (result && result.oooInterfaceSettings && typeof result.oooInterfaceSettings === 'object') {
+                    return result.oooInterfaceSettings;
+                }
+            }
+        } catch (e) {
+            // 继续尝试 localStorage。
+        }
+        try {
+            var raw = localStorage.getItem('oooInterfaceSettings');
+            return raw ? JSON.parse(raw) : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    async function syncConfigFromStorage(handle) {
+        if (!handle) return false;
+        var settings = await readCurrentSettings();
+        if (!settings) return false;
+        try {
+            await writeFileToRoot(handle, 'file/config.json', serializeJson(settings));
+            await refreshData();
+            return true;
+        } catch (e) {
+            dirDetail.textContent = '同步 config.json 失败：' + (e && e.message ? e.message : '未知错误');
+            return false;
+        }
     }
 
     async function readJson(url) {
@@ -150,7 +203,12 @@
                 return;
             }
             var granted = await permissionOf(handle, true);
-            if (granted) await storeHandle(handle);
+            if (granted) {
+                await storeHandle(handle);
+                activeHandle = handle;
+                await syncConfigFromStorage(handle);
+                await refreshData();
+            }
             setConnected(handle, granted);
         } catch (e) {
             if (e && e.name === 'AbortError') return;
@@ -183,6 +241,17 @@
         });
     });
 
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+        chrome.storage.onChanged.addListener(function (changes, areaName) {
+            if (areaName !== 'local' || !changes.oooInterfaceSettings || !activeHandle) return;
+            permissionOf(activeHandle, false).then(function (granted) {
+                if (granted) syncConfigFromStorage(activeHandle);
+            });
+        });
+    }
+
     refreshData();
-    refreshDirectoryStatus();
+    refreshDirectoryStatus().then(function (granted) {
+        if (granted && activeHandle) syncConfigFromStorage(activeHandle);
+    });
 })();

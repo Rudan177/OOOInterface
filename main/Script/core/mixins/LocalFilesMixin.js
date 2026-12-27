@@ -16,7 +16,7 @@ import {
     writeFileToDirectory,
     removeFileFromDirectory,
     writeProjectUserFile,
-    writeProjectConfig,
+    writeLocalConfig,
 } from '../local-files.js';
 
 const USER_FILE_URL = new URL('../file/userfile.json', document.baseURI).href;
@@ -67,6 +67,10 @@ export const LocalFilesMixin = {
         this.userFileData = userFile;
         this.builtinThemeFiles = userFile.themes.slice();
         await this.mergeUserFileEntries(userFile);
+        // 启动时若本地目录已授权，立即把当前设置回写 config.json，避免文件落后于 chrome.storage。
+        if (this.localProjectLayout && this.localProjectHandle) {
+            await writeLocalConfig(this.settings);
+        }
         this._localFilesInitialized = true;
     },
     async mergeUserFileEntries(userFile) {
@@ -191,11 +195,8 @@ export const LocalFilesMixin = {
         }
     },
     saveLocalConfig(settings) {
-        if (!this.localProjectLayout || !this.localProjectHandle) return Promise.resolve(false);
-        return writeProjectConfig(this.localProjectHandle, settings).catch(error => {
-            console.warn('写入 config.json 失败:', error);
-            return false;
-        });
+        // 不依赖当前页面内存中的句柄：目录可能在数据页面刚授权，按 storage 中的句柄实时回写。
+        return writeLocalConfig(settings);
     },
     async openProjectDirectory(forcePicker) {
         const picker = getDirectoryPicker();

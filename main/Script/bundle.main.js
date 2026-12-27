@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：ec5fbe90bc6553a9    模块数：54
+// 源码指纹：34c90f71ac57c17b    模块数：54
 // 入口：main/Script/core/main.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -6649,6 +6649,10 @@ const LocalFilesMixin = {
         this.userFileData = userFile;
         this.builtinThemeFiles = userFile.themes.slice();
         await this.mergeUserFileEntries(userFile);
+        // 启动时若本地目录已授权，立即把当前设置回写 config.json，避免文件落后于 chrome.storage。
+        if (this.localProjectLayout && this.localProjectHandle) {
+            await writeLocalConfig(this.settings);
+        }
         this._localFilesInitialized = true;
     },
     async mergeUserFileEntries(userFile) {
@@ -6773,11 +6777,8 @@ const LocalFilesMixin = {
         }
     },
     saveLocalConfig(settings) {
-        if (!this.localProjectLayout || !this.localProjectHandle) return Promise.resolve(false);
-        return writeProjectConfig(this.localProjectHandle, settings).catch(error => {
-            console.warn('写入 config.json 失败:', error);
-            return false;
-        });
+        // 不依赖当前页面内存中的句柄：目录可能在数据页面刚授权，按 storage 中的句柄实时回写。
+        return writeLocalConfig(settings);
     },
     async openProjectDirectory(forcePicker) {
         const picker = getDirectoryPicker();
