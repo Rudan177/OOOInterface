@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：476383f922be6c17    模块数：17
+// 源码指纹：06c7bf9dba73072a    模块数：17
 // 入口：main/sidepanel/sidepanel.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -4112,6 +4112,23 @@ async function storeProjectHandle(handle) {
     } catch (e) {
         console.warn('保存本地目录句柄失败:', e);
     }
+}
+
+/**
+ * 获取目录选择器：部分 Chromium 版本尚未暴露 showDirectoryPicker，尝试旧版 chooseFileSystemEntries。
+ */
+function getDirectoryPicker() {
+    if (typeof window === 'undefined') return null;
+    if (typeof window.showDirectoryPicker === 'function') {
+        return (options) => window.showDirectoryPicker(options);
+    }
+    if (typeof window.chooseFileSystemEntries === 'function') {
+        return (options) => window.chooseFileSystemEntries({
+            type: 'open-directory',
+            mode: options && options.mode
+        });
+    }
+    return null;
 }
 
 async function hasDirectoryPermission(handle, mode = 'readwrite') {

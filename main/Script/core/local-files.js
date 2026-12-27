@@ -74,6 +74,23 @@ export async function storeProjectHandle(handle) {
     }
 }
 
+/**
+ * 获取目录选择器：部分 Chromium 版本尚未暴露 showDirectoryPicker，尝试旧版 chooseFileSystemEntries。
+ */
+export function getDirectoryPicker() {
+    if (typeof window === 'undefined') return null;
+    if (typeof window.showDirectoryPicker === 'function') {
+        return (options) => window.showDirectoryPicker(options);
+    }
+    if (typeof window.chooseFileSystemEntries === 'function') {
+        return (options) => window.chooseFileSystemEntries({
+            type: 'open-directory',
+            mode: options && options.mode
+        });
+    }
+    return null;
+}
+
 export async function hasDirectoryPermission(handle, mode = 'readwrite') {
     if (!handle || typeof handle.queryPermission !== 'function') return false;
     try {

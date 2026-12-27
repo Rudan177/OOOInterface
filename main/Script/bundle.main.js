@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：caae12b6c3c71d3f    模块数：54
+// 源码指纹：684fdbc3314543ca    模块数：54
 // 入口：main/Script/core/main.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -5818,6 +5818,23 @@ async function storeProjectHandle(handle) {
     }
 }
 
+/**
+ * 获取目录选择器：部分 Chromium 版本尚未暴露 showDirectoryPicker，尝试旧版 chooseFileSystemEntries。
+ */
+function getDirectoryPicker() {
+    if (typeof window === 'undefined') return null;
+    if (typeof window.showDirectoryPicker === 'function') {
+        return (options) => window.showDirectoryPicker(options);
+    }
+    if (typeof window.chooseFileSystemEntries === 'function') {
+        return (options) => window.chooseFileSystemEntries({
+            type: 'open-directory',
+            mode: options && options.mode
+        });
+    }
+    return null;
+}
+
 async function hasDirectoryPermission(handle, mode = 'readwrite') {
     if (!handle || typeof handle.queryPermission !== 'function') return false;
     try {
@@ -6630,6 +6647,7 @@ const LocalFilesMixin = {
         this.userFileData = userFile;
         this.builtinThemeFiles = userFile.themes.slice();
         await this.mergeUserFileEntries(userFile);
+        this._localFilesInitialized = true;
     },
     async mergeUserFileEntries(userFile) {
         const mergeList = async (settingsKey, items, idField, hydrate) => {
@@ -6760,12 +6778,16 @@ const LocalFilesMixin = {
         });
     },
     async openProjectDirectory(forcePicker) {
-        if (typeof window.showDirectoryPicker !== 'function') {
+        const picker = getDirectoryPicker();
+        if (!picker) {
             return { status: 'unsupported' };
         }
 
         if (!forcePicker) {
-            const existing = this.localProjectHandle || await loadStoredProjectHandle();
+            let existing = this.localProjectHandle;
+            if (!existing && !this._localFilesInitialized) {
+                existing = await loadStoredProjectHandle();
+            }
             if (existing) {
                 const permitted = await hasDirectoryPermission(existing)
                     || await requestDirectoryPermission(existing);
@@ -6783,13 +6805,16 @@ const LocalFilesMixin = {
 
         let handle;
         try {
-            handle = await window.showDirectoryPicker({
+            handle = await picker({
                 id: 'ooo-interface-project',
                 mode: 'readwrite'
             });
         } catch (error) {
             if (error && error.name === 'AbortError') {
                 return { status: 'cancelled' };
+            }
+            if (error && (error.name === 'NotAllowedError' || error.name === 'SecurityError')) {
+                return { status: 'denied', error };
             }
             return { status: 'error', error };
         }
@@ -6808,10 +6833,14 @@ const LocalFilesMixin = {
     async connectLocalProject() {
         const result = await this.openProjectDirectory(true);
         if (result.status === 'unsupported') {
-            this.showNotification('当前浏览器不支持直接写入本地文件夹');
+            this.showNotification('当前页面未提供目录写入接口，请使用支持 File System Access API 的桌面版 Chrome');
             return false;
         }
         if (result.status === 'cancelled') return false;
+        if (result.status === 'denied') {
+            this.showNotification('目录读写权限未授予，请在弹窗中允许访问');
+            return false;
+        }
         if (result.status === 'invalid') {
             this.showNotification('请选择扩展项目根目录（包含 main 文件夹）');
             return false;
@@ -6829,6 +6858,10 @@ const LocalFilesMixin = {
         const result = await this.openProjectDirectory(false);
         if (result.status === 'unsupported') return true;
         if (result.status === 'cancelled') return false;
+        if (result.status === 'denied') {
+            this.showNotification('目录读写权限未授予，请允许访问本地项目目录');
+            return false;
+        }
         if (result.status === 'invalid') {
             this.showNotification('请选择扩展项目根目录（包含 main 文件夹）');
             return false;
@@ -6849,6 +6882,10 @@ const LocalFilesMixin = {
             return { ok: false, unsupported: true };
         }
         if (result.status === 'cancelled') {
+            return { ok: false, cancelled: true };
+        }
+        if (result.status === 'denied') {
+            this.showNotification('目录读写权限未授予，请允许访问本地项目目录');
             return { ok: false, cancelled: true };
         }
         if (result.status === 'invalid') {
@@ -19950,9 +19987,12 @@ const SettingsMixin = {
                 }
             }
         }
-        if (!savedSettings) {
-            // 存储为空时优先从项目根目录的 config.json 恢复用户设置。
-            savedSettings = await this.loadConfigFallback();
+        // 项目根目录的 config.json 作为个性化设置的实时数据源，存在有效内容时覆盖 chrome.storage。
+        const configSettings = await this.loadConfigFallback();
+        if (configSettings && Object.keys(configSettings).length > 0) {
+            savedSettings = savedSettings
+                ? Object.assign({}, savedSettings, configSettings)
+                : configSettings;
         }
 
         if (savedSettings) {

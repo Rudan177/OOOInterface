@@ -138,9 +138,12 @@ export const SettingsMixin = {
                 }
             }
         }
-        if (!savedSettings) {
-            // 存储为空时优先从项目根目录的 config.json 恢复用户设置。
-            savedSettings = await this.loadConfigFallback();
+        // 项目根目录的 config.json 作为个性化设置的实时数据源，存在有效内容时覆盖 chrome.storage。
+        const configSettings = await this.loadConfigFallback();
+        if (configSettings && Object.keys(configSettings).length > 0) {
+            savedSettings = savedSettings
+                ? Object.assign({}, savedSettings, configSettings)
+                : configSettings;
         }
 
         if (savedSettings) {
