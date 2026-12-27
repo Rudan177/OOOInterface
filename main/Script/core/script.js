@@ -560,7 +560,9 @@ export class OOOInterface {
         document.getElementById('close-modal').addEventListener('click', () => this.closeSettings());
         const localDirBtn = document.getElementById('local-dir-btn');
         if (localDirBtn) {
-            localDirBtn.addEventListener('click', () => this.connectLocalProject());
+            localDirBtn.addEventListener('click', () => {
+                window.open('file/file.html', '_blank');
+            });
         }
         document.getElementById('export-settings-btn').addEventListener('click', () => this.exportSettingsAsMarkdown());
         document.getElementById('import-settings-btn').addEventListener('click', () => {

@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：06c7bf9dba73072a    模块数：17
+// 源码指纹：bc52c6fb3687b300    模块数：17
 // 入口：main/sidepanel/sidepanel.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -4158,7 +4158,7 @@ async function requestDirectoryPermission(handle, mode = 'readwrite') {
 }
 
 /**
- * 解析项目目录结构：根目录保存 config.json 与 file/userfile.json，页面资源写入 main 下的 images、fonts、Themes。
+ * 解析项目目录结构：根目录 file 下保存 config.json 与 userfile.json，页面资源写入 main 下的 images、fonts、Themes。
  * @returns {Promise<{root: FileSystemDirectoryHandle, contentRoot: FileSystemDirectoryHandle}|null>}
  */
 async function resolveProjectLayout(dirHandle) {
@@ -4210,7 +4210,7 @@ async function writeProjectUserFile(rootHandle, data) {
 }
 
 async function writeProjectConfig(rootHandle, settings) {
-    return writeFileToDirectory(rootHandle, 'config.json', serializeJson(settings));
+    return writeFileToDirectory(rootHandle, 'file/config.json', serializeJson(settings));
 }
 
 /**

@@ -118,7 +118,7 @@ export async function requestDirectoryPermission(handle, mode = 'readwrite') {
 }
 
 /**
- * 解析项目目录结构：根目录保存 config.json 与 file/userfile.json，页面资源写入 main 下的 images、fonts、Themes。
+ * 解析项目目录结构：根目录 file 下保存 config.json 与 userfile.json，页面资源写入 main 下的 images、fonts、Themes。
  * @returns {Promise<{root: FileSystemDirectoryHandle, contentRoot: FileSystemDirectoryHandle}|null>}
  */
 export async function resolveProjectLayout(dirHandle) {
@@ -170,7 +170,7 @@ export async function writeProjectUserFile(rootHandle, data) {
 }
 
 export async function writeProjectConfig(rootHandle, settings) {
-    return writeFileToDirectory(rootHandle, 'config.json', serializeJson(settings));
+    return writeFileToDirectory(rootHandle, 'file/config.json', serializeJson(settings));
 }
 
 /**

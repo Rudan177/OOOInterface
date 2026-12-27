@@ -1,6 +1,6 @@
 /**
  * 本地文件存储：选择项目根目录，把导入的 Logo、壁纸、字体、主题实时写入 main 下对应目录，
- * 并维护根目录的 file/userfile.json 与 config.json。
+ * 并维护根目录 file 下的 userfile.json 与 config.json。
  * 由 main.js 通过 Object.assign 挂载到 OOOInterface.prototype。
  */
 
@@ -20,7 +20,7 @@ import {
 } from '../local-files.js';
 
 const USER_FILE_URL = new URL('../file/userfile.json', document.baseURI).href;
-const CONFIG_FILE_URL = new URL('../config.json', document.baseURI).href;
+const CONFIG_FILE_URL = new URL('../file/config.json', document.baseURI).href;
 
 function normalizeUserFile(data) {
     const source = data && typeof data === 'object' ? data : {};

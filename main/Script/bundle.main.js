@@ -1,5 +1,5 @@
 // 本文件由 tools/build.js 自动生成，请勿直接编辑。
-// 源码指纹：684fdbc3314543ca    模块数：54
+// 源码指纹：ec5fbe90bc6553a9    模块数：54
 // 入口：main/Script/core/main.js
 // 源码仍在 main/Script/core/** 按 mixin 拆分维护；改完源码后重新构建：
 //     node tools/build.js          （或 node tools/build.js --watch）
@@ -1436,7 +1436,9 @@ class OOOInterface {
         document.getElementById('close-modal').addEventListener('click', () => this.closeSettings());
         const localDirBtn = document.getElementById('local-dir-btn');
         if (localDirBtn) {
-            localDirBtn.addEventListener('click', () => this.connectLocalProject());
+            localDirBtn.addEventListener('click', () => {
+                window.open('file/file.html', '_blank');
+            });
         }
         document.getElementById('export-settings-btn').addEventListener('click', () => this.exportSettingsAsMarkdown());
         document.getElementById('import-settings-btn').addEventListener('click', () => {
@@ -5862,7 +5864,7 @@ async function requestDirectoryPermission(handle, mode = 'readwrite') {
 }
 
 /**
- * 解析项目目录结构：根目录保存 config.json 与 file/userfile.json，页面资源写入 main 下的 images、fonts、Themes。
+ * 解析项目目录结构：根目录 file 下保存 config.json 与 userfile.json，页面资源写入 main 下的 images、fonts、Themes。
  * @returns {Promise<{root: FileSystemDirectoryHandle, contentRoot: FileSystemDirectoryHandle}|null>}
  */
 async function resolveProjectLayout(dirHandle) {
@@ -5914,7 +5916,7 @@ async function writeProjectUserFile(rootHandle, data) {
 }
 
 async function writeProjectConfig(rootHandle, settings) {
-    return writeFileToDirectory(rootHandle, 'config.json', serializeJson(settings));
+    return writeFileToDirectory(rootHandle, 'file/config.json', serializeJson(settings));
 }
 
 /**
@@ -6593,14 +6595,14 @@ const ThemeMixin = {
 // ---------- main/Script/core/mixins/LocalFilesMixin.js ----------
 /**
  * 本地文件存储：选择项目根目录，把导入的 Logo、壁纸、字体、主题实时写入 main 下对应目录，
- * 并维护根目录的 file/userfile.json 与 config.json。
+ * 并维护根目录 file 下的 userfile.json 与 config.json。
  * 由 main.js 通过 Object.assign 挂载到 OOOInterface.prototype。
  */
 
 // [bundled] import { … } from '../local-files.js'
 
 const USER_FILE_URL = new URL('../file/userfile.json', document.baseURI).href;
-const CONFIG_FILE_URL = new URL('../config.json', document.baseURI).href;
+const CONFIG_FILE_URL = new URL('../file/config.json', document.baseURI).href;
 
 function normalizeUserFile(data) {
     const source = data && typeof data === 'object' ? data : {};
@@ -19987,7 +19989,7 @@ const SettingsMixin = {
                 }
             }
         }
-        // 项目根目录的 config.json 作为个性化设置的实时数据源，存在有效内容时覆盖 chrome.storage。
+        // file/config.json 作为个性化设置的实时数据源，存在有效内容时覆盖 chrome.storage。
         const configSettings = await this.loadConfigFallback();
         if (configSettings && Object.keys(configSettings).length > 0) {
             savedSettings = savedSettings
@@ -20283,7 +20285,7 @@ const SettingsMixin = {
                 this.showNotification('保存设置失败');
             }
         }
-        // 每次设置变更都同步写入项目根目录的 config.json。
+        // 每次设置变更都同步写入 file/config.json。
         this.saveLocalConfig(settingsToSave);
     },
     setupSettingsSync() {

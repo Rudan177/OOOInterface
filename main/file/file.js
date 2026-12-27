@@ -1,0 +1,188 @@
+/**
+ * 本地数据页面：读取 file/config.json 与 file/userfile.json 预览，并管理与主页面共用的项目目录句柄。
+ */
+(function () {
+    'use strict';
+
+    var DB_NAME = 'oooInterfaceLocalFiles';
+    var DB_STORE = 'handles';
+    var HANDLE_KEY = 'projectDirectory';
+    var CONFIG_URL = new URL('../../file/config.json', document.baseURI).href;
+    var USER_FILE_URL = new URL('../../file/userfile.json', document.baseURI).href;
+
+    var configPreview = document.getElementById('config-preview');
+    var userfilePreview = document.getElementById('userfile-preview');
+    var dirStatus = document.getElementById('dir-status');
+    var dirDetail = document.getElementById('dir-detail');
+    var connectBtn = document.getElementById('connect-dir-btn');
+    var refreshBtn = document.getElementById('refresh-btn');
+
+    var currentData = { config: null, userfile: null };
+
+    function openDb() {
+        return new Promise(function (resolve, reject) {
+            var request = indexedDB.open(DB_NAME, 1);
+            request.onupgradeneeded = function () {
+                var db = request.result;
+                if (!db.objectStoreNames.contains(DB_STORE)) {
+                    db.createObjectStore(DB_STORE);
+                }
+            };
+            request.onsuccess = function () { resolve(request.result); };
+            request.onerror = function () { reject(request.error); };
+        });
+    }
+
+    async function loadHandle() {
+        try {
+            var db = await openDb();
+            var handle = await new Promise(function (resolve, reject) {
+                var tx = db.transaction(DB_STORE, 'readonly');
+                var req = tx.objectStore(DB_STORE).get(HANDLE_KEY);
+                req.onsuccess = function () { resolve(req.result || null); };
+                req.onerror = function () { reject(req.error); };
+            });
+            db.close();
+            return handle;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    async function storeHandle(handle) {
+        var db = await openDb();
+        await new Promise(function (resolve, reject) {
+            var tx = db.transaction(DB_STORE, 'readwrite');
+            var req = tx.objectStore(DB_STORE).put(handle, HANDLE_KEY);
+            req.onsuccess = function () { resolve(); };
+            req.onerror = function () { reject(req.error); };
+        });
+        db.close();
+    }
+
+    function getPicker() {
+        if (typeof window.showDirectoryPicker === 'function') {
+            return function (options) { return window.showDirectoryPicker(options); };
+        }
+        if (typeof window.chooseFileSystemEntries === 'function') {
+            return function (options) {
+                return window.chooseFileSystemEntries({ type: 'open-directory', mode: options && options.mode });
+            };
+        }
+        return null;
+    }
+
+    async function permissionOf(handle, request) {
+        if (!handle || typeof handle.queryPermission !== 'function') return false;
+        try {
+            var state = await handle.queryPermission({ mode: 'readwrite' });
+            if (state === 'granted') return true;
+            if (!request || state === 'denied' || typeof handle.requestPermission !== 'function') return false;
+            return await handle.requestPermission({ mode: 'readwrite' }) === 'granted';
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function setConnected(handle, granted) {
+        dirStatus.textContent = granted ? '已连接' : '未授权';
+        dirStatus.classList.toggle('connected', !!granted);
+        dirDetail.textContent = handle
+            ? '当前目录：' + handle.name + (granted ? '（可读写）' : '（需要重新授权读写权限）')
+            : '尚未选择本地目录。';
+    }
+
+    async function refreshDirectoryStatus() {
+        var handle = await loadHandle();
+        if (!handle) {
+            setConnected(null, false);
+            return;
+        }
+        var granted = await permissionOf(handle, false);
+        setConnected(handle, granted);
+    }
+
+    async function readJson(url) {
+        try {
+            var response = await fetch(url + '?t=' + Date.now(), { cache: 'no-store' });
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return await response.json();
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function renderPreview(element, data) {
+        if (!data) {
+            element.textContent = '文件尚未生成或无法读取。';
+            return;
+        }
+        element.textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function refreshData() {
+        var results = await Promise.all([readJson(CONFIG_URL), readJson(USER_FILE_URL)]);
+        currentData.config = results[0];
+        currentData.userfile = results[1];
+        renderPreview(configPreview, currentData.config);
+        renderPreview(userfilePreview, currentData.userfile);
+    }
+
+    async function connectDirectory(forcePicker) {
+        if (!forcePicker) {
+            var existing = await loadHandle();
+            if (existing && await permissionOf(existing, true)) {
+                setConnected(existing, true);
+                return;
+            }
+        }
+        var picker = getPicker();
+        if (!picker) {
+            dirDetail.textContent = '当前页面未提供目录写入接口，请使用支持 File System Access API 的桌面版 Chrome。';
+            return;
+        }
+        try {
+            var handle = await picker({ id: 'ooo-interface-project', mode: 'readwrite' });
+            try {
+                await handle.getDirectoryHandle('main');
+            } catch (e) {
+                dirDetail.textContent = '请选择扩展项目根目录（包含 main 文件夹）。';
+                return;
+            }
+            var granted = await permissionOf(handle, true);
+            if (granted) await storeHandle(handle);
+            setConnected(handle, granted);
+        } catch (e) {
+            if (e && e.name === 'AbortError') return;
+            dirDetail.textContent = '选择目录失败：' + (e && e.message ? e.message : '未知错误');
+        }
+    }
+
+    connectBtn.addEventListener('click', function () {
+        connectDirectory(true);
+    });
+
+    refreshBtn.addEventListener('click', function () {
+        refreshData();
+        refreshDirectoryStatus();
+    });
+
+    document.querySelectorAll('[data-copy]').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+            var key = btn.getAttribute('data-copy');
+            var data = currentData[key];
+            if (!data) return;
+            try {
+                await navigator.clipboard.writeText(JSON.stringify(data, null, 2));
+                var text = btn.textContent;
+                btn.textContent = '已复制';
+                setTimeout(function () { btn.textContent = text; }, 1200);
+            } catch (e) {
+                dirDetail.textContent = '复制失败，请手动选择内容复制。';
+            }
+        });
+    });
+
+    refreshData();
+    refreshDirectoryStatus();
+})();

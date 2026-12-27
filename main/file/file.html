@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>本地数据 · OOOInterface</title>
+    <link rel="stylesheet" href="file.css">
+    <script src="file.js" defer></script>
+</head>
+<body>
+    <main class="page">
+        <header class="hero">
+            <div>
+                <p class="eyebrow">OOOInterface Developer</p>
+                <h1>本地数据</h1>
+                <p class="subtitle">个性化设置与导入资源保存在项目根目录的 <code>file</code> 文件夹中。</p>
+            </div>
+            <a class="ghost-btn" href="../index.html">返回主页</a>
+        </header>
+
+        <section class="card connection-card">
+            <div class="card-heading">
+                <div>
+                    <h2>项目目录连接</h2>
+                    <p class="muted">授权后可实时写入配置文件和资源文件夹。</p>
+                </div>
+                <span id="dir-status" class="status-pill">未连接</span>
+            </div>
+            <div class="connection-actions">
+                <button id="connect-dir-btn" class="primary-btn" type="button">选择项目根目录</button>
+                <button id="refresh-btn" class="secondary-btn" type="button">刷新数据</button>
+            </div>
+            <p id="dir-detail" class="dir-detail">尚未选择本地目录。</p>
+        </section>
+
+        <section class="layout-grid">
+            <article class="card">
+                <div class="card-heading compact">
+                    <div>
+                        <h2>config.json</h2>
+                        <p class="muted">保存所有个性化开关与设置</p>
+                    </div>
+                    <button class="icon-text-btn" type="button" data-copy="config">复制</button>
+                </div>
+                <pre id="config-preview" class="code-view">读取中…</pre>
+            </article>
+            <article class="card">
+                <div class="card-heading compact">
+                    <div>
+                        <h2>userfile.json</h2>
+                        <p class="muted">保存导入的主题、字体、Logo 与壁纸</p>
+                    </div>
+                    <button class="icon-text-btn" type="button" data-copy="userfile">复制</button>
+                </div>
+                <pre id="userfile-preview" class="code-view">读取中…</pre>
+            </article>
+        </section>
+
+        <section class="card paths-card">
+            <h2>数据位置</h2>
+            <div class="path-list">
+                <div class="path-row"><span>设置</span><code>file/config.json</code></div>
+                <div class="path-row"><span>导入记录</span><code>file/userfile.json</code></div>
+                <div class="path-row"><span>Logo / 壁纸</span><code>main/images</code></div>
+                <div class="path-row"><span>字体</span><code>main/fonts</code></div>
+                <div class="path-row"><span>主题</span><code>main/Themes</code></div>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

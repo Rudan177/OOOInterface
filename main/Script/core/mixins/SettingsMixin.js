@@ -138,7 +138,7 @@ export const SettingsMixin = {
                 }
             }
         }
-        // 项目根目录的 config.json 作为个性化设置的实时数据源，存在有效内容时覆盖 chrome.storage。
+        // file/config.json 作为个性化设置的实时数据源，存在有效内容时覆盖 chrome.storage。
         const configSettings = await this.loadConfigFallback();
         if (configSettings && Object.keys(configSettings).length > 0) {
             savedSettings = savedSettings
@@ -434,7 +434,7 @@ export const SettingsMixin = {
                 this.showNotification('保存设置失败');
             }
         }
-        // 每次设置变更都同步写入项目根目录的 config.json。
+        // 每次设置变更都同步写入 file/config.json。
         this.saveLocalConfig(settingsToSave);
     },
     setupSettingsSync() {
