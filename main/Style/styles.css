@@ -10296,3 +10296,145 @@ body.dynamic-blur .si-agent-panel {
     margin-top: 4px;
     padding: 0;
 }
+
+
+/* ---------- 本地项目目录引导弹窗 ---------- */
+.project-dir-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(10, 16, 13, 0.42);
+    backdrop-filter: blur(18px) saturate(1.3);
+    -webkit-backdrop-filter: blur(18px) saturate(1.3);
+    opacity: 0;
+    transition: opacity 0.22s ease;
+}
+
+.project-dir-overlay.show {
+    opacity: 1;
+}
+
+.project-dir-dialog {
+    width: min(430px, 100%);
+    padding: 28px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 24px;
+    background: rgba(255, 255, 255, 0.78);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.22);
+    backdrop-filter: blur(28px) saturate(1.4);
+    -webkit-backdrop-filter: blur(28px) saturate(1.4);
+    color: #111a16;
+    transform: translateY(16px) scale(0.96);
+    transition: transform 0.28s cubic-bezier(0.22, 0.8, 0.28, 1);
+}
+
+.project-dir-overlay.show .project-dir-dialog {
+    transform: translateY(0) scale(1);
+}
+
+@media (prefers-color-scheme: dark) {
+    .project-dir-dialog {
+        border-color: rgba(255, 255, 255, 0.12);
+        background: rgba(24, 31, 28, 0.86);
+        color: #eef5f1;
+    }
+}
+
+.project-dir-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    margin-bottom: 18px;
+    border-radius: 15px;
+    background: rgba(10, 155, 85, 0.14);
+    color: #0a9b55;
+}
+
+.project-dir-icon .material-icons {
+    font-size: 25px;
+}
+
+.project-dir-title {
+    margin-bottom: 10px;
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+}
+
+.project-dir-message {
+    margin-bottom: 12px;
+    color: rgba(17, 26, 22, 0.72);
+    font-size: 14px;
+    line-height: 1.65;
+}
+
+.project-dir-tip {
+    margin-bottom: 24px;
+    color: rgba(17, 26, 22, 0.52);
+    font-size: 12px;
+    line-height: 1.55;
+}
+
+@media (prefers-color-scheme: dark) {
+    .project-dir-message {
+        color: rgba(238, 245, 241, 0.72);
+    }
+
+    .project-dir-tip {
+        color: rgba(238, 245, 241, 0.5);
+    }
+}
+
+.project-dir-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+.project-dir-btn {
+    padding: 10px 18px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.16s ease, opacity 0.16s ease, background 0.16s ease;
+}
+
+.project-dir-btn:hover {
+    transform: translateY(-1px);
+}
+
+.project-dir-btn:active {
+    transform: translateY(0) scale(0.98);
+}
+
+.project-dir-btn:disabled {
+    cursor: wait;
+    opacity: 0.65;
+    transform: none;
+}
+
+.project-dir-btn-secondary {
+    border-color: rgba(17, 26, 22, 0.14);
+    background: transparent;
+    color: inherit;
+}
+
+@media (prefers-color-scheme: dark) {
+    .project-dir-btn-secondary {
+        border-color: rgba(255, 255, 255, 0.16);
+    }
+}
+
+.project-dir-btn-primary {
+    background: #0a9b55;
+    color: #ffffff;
+}

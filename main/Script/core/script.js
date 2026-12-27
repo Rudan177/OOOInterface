@@ -202,6 +202,7 @@ export class OOOInterface {
             });
         }
 
+        this.maybeShowProjectDirectoryPrompt();
     }
 
     bindEvents() {
