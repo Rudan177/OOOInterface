@@ -10360,18 +10360,10 @@ body.dynamic-blur .si-agent-panel {
 }
 
 .project-dir-message {
-    margin-bottom: 12px;
+    margin-bottom: 24px;
     color: var(--text-secondary);
     font-size: 14px;
     line-height: 1.65;
-}
-
-.project-dir-tip {
-    margin-bottom: 24px;
-    color: var(--text-secondary);
-    font-size: 12px;
-    line-height: 1.55;
-    opacity: 0.8;
 }
 
 .project-dir-actions {

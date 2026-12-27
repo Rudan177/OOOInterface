@@ -105,8 +105,8 @@
         dirStatus.textContent = granted ? '已连接' : '未授权';
         dirStatus.classList.toggle('connected', !!granted);
         dirDetail.textContent = handle
-            ? '当前目录：' + handle.name + (granted ? '（可读写）' : '（需要重新授权读写权限）')
-            : '尚未选择本地目录。';
+            ? '当前目录：' + handle.name + (granted ? '' : '（需要重新授权）')
+            : '';
     }
 
     async function removeFileFromRoot(rootHandle, relativePath) {

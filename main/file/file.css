@@ -104,20 +104,11 @@ code {
     align-items: center;
     justify-content: space-between;
     gap: 24px;
-    margin-bottom: 26px;
-}
-
-.eyebrow {
-    margin: 0 0 6px;
-    color: var(--scheme-accent);
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    margin-bottom: 24px;
 }
 
 h1 {
-    margin: 0 0 8px;
+    margin: 0;
     font-size: clamp(28px, 4vw, 38px);
     font-weight: 600;
     letter-spacing: -0.02em;
@@ -127,20 +118,6 @@ h2 {
     margin: 0 0 4px;
     font-size: 16px;
     font-weight: 600;
-}
-
-.subtitle,
-.muted {
-    margin: 0;
-    color: var(--text-secondary);
-}
-
-.subtitle {
-    font-size: 14px;
-}
-
-.muted {
-    font-size: 13px;
 }
 
 .card {
@@ -194,9 +171,13 @@ h2 {
 
 .dir-detail {
     margin: 14px 0 0;
-    color: var(--text-secondary);
-    font-size: 13px;
+    color: var(--text-color);
+    font-size: 14px;
     word-break: break-all;
+}
+
+.dir-detail:empty {
+    display: none;
 }
 
 /* ---------- 按钮 ---------- */

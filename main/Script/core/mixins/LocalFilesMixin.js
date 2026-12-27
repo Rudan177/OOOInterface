@@ -274,8 +274,7 @@ export const LocalFilesMixin = {
             <div class="project-dir-dialog" role="dialog" aria-modal="true" aria-labelledby="project-dir-title">
                 <div class="project-dir-icon"><span class="material-icons">folder_open</span></div>
                 <div class="project-dir-title" id="project-dir-title">选择本地项目目录</div>
-                <div class="project-dir-message">为了让个性化设置和导入资源实时保存到项目文件，请选择 OOOInterface 所在的安装目录（包含 main 文件夹）。您也可以暂不选择，之后可在开发者模式的本地数据页面中重新连接。</div>
-                <div class="project-dir-tip">浏览器会记住这次授权，之后无需重复选择。</div>
+                <div class="project-dir-message">请选择 OOOInterface 所在的安装目录（包含 main 文件夹）。之后可在开发者模式的本地数据页面中重新连接。</div>
                 <div class="project-dir-actions">
                     <button type="button" class="project-dir-btn project-dir-btn-secondary" data-action="decline">暂不选择</button>
                     <button type="button" class="project-dir-btn project-dir-btn-primary" data-action="choose">选择目录</button>
